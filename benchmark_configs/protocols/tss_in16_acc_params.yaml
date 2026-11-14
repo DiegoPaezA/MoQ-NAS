@@ -1,0 +1,12 @@
+# T-2a (control). Validation accuracy vs parameters. ImageNet16-120, x-valid, 200 epochs, mean of available seeds; test = x-test (disjoint from the x-valid half used in search).
+# report_columns are only read by the offline analysis, never by the search.
+name: tss_in16_acc_params
+source: own (exact_front); internal problem, not equivalent to any published formulation
+space: nats_tss
+table: data/benchmarks/tables/nats_tss.npz
+objectives:
+- {name: val_accuracy, column: ImageNet16_120__hp200__x_valid_acc}
+- {name: params_m, column: ImageNet16_120__params}
+report_columns: {test_accuracy: ImageNet16_120__hp200__x_test_acc}
+budget: 2000
+allow_test_in_search: false

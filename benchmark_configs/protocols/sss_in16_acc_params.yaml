@@ -1,0 +1,12 @@
+# S-2a (main SSS bi-objective). Validation accuracy vs parameters. ImageNet16-120, x-valid, 90 epochs, ONE seed per architecture; test = x-test (disjoint from the x-valid half used in search).
+# report_columns are only read by the offline analysis, never by the search.
+name: sss_in16_acc_params
+source: own (exact_front); internal problem, not equivalent to any published formulation
+space: nats_sss
+table: data/benchmarks/tables/nats_sss.npz
+objectives:
+- {name: val_accuracy, column: ImageNet16_120__hp90__x_valid_acc}
+- {name: params_m, column: ImageNet16_120__params}
+report_columns: {test_accuracy: ImageNet16_120__hp90__x_test_acc}
+budget: 2000
+allow_test_in_search: false
