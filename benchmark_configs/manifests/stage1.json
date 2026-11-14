@@ -1,0 +1,431 @@
+{
+  "base_commit": "2f265be",
+  "code": {
+    "branch": "benchmark-integration",
+    "commit": "bddd629c0de29f61dbaf0253520cb1f5bda64c15",
+    "dirty": true,
+    "source_digest": "6535b24151f7236691937615ae7839305e6fba0e8f6b7ab6d0ec6d2230a88891",
+    "source_files": 239
+  },
+  "configs": {
+    "benchmark_configs/matrices/stage2_archive.yaml": {
+      "config_hash": "3af69184273f5f00",
+      "sha256": "2fdf0af8cae09c1ea3f46c873dba1901e571ddbd9b2307d44025bc1f04f3c728"
+    },
+    "benchmark_configs/matrices/stage2_learning_controls.yaml": {
+      "config_hash": "75c8abc401966028",
+      "sha256": "6a2415c7511d64999d8f6f831968a9a09fafff0406bd3d00ad50a20204495bb3"
+    },
+    "benchmark_configs/protocols/sss_c100_acc_params.yaml": {
+      "config_hash": "72681c4683f98389",
+      "sha256": "674ec2718fb00114fbaea4313e0e91e35a2034f48343c86423ceb4a160626b0e"
+    },
+    "benchmark_configs/protocols/sss_c100_acc_params_natslat.yaml": {
+      "config_hash": "3cfa2aeaf46658aa",
+      "sha256": "f19d59e318ff9c1d143641151c252b36c1971b980453e4c190d55a1eacdfef99"
+    },
+    "benchmark_configs/protocols/sss_c10_acc_params.yaml": {
+      "config_hash": "20be7d24122ec9f5",
+      "sha256": "803d7a6a50067b21232471661edf61da510484b28370857e45b4363a036bf7d2"
+    },
+    "benchmark_configs/protocols/sss_c10_acc_params_natslat.yaml": {
+      "config_hash": "b3fabc73a9928db3",
+      "sha256": "f31f63c455d5fde3ce171117820e4dc8a7934251b8f9c662eb2c65ac3962dee3"
+    },
+    "benchmark_configs/protocols/sss_in16_acc_params.yaml": {
+      "config_hash": "9f1b6ea12232014b",
+      "sha256": "ba5be7e043b27691483dc0f33c4fe7e3cf8bf4d805bf2afe46832c7ac60d9733"
+    },
+    "benchmark_configs/protocols/sss_in16_acc_params_natslat.yaml": {
+      "config_hash": "8926d52ab9ffc087",
+      "sha256": "23f609b162b92be1bc3efee57e2f61ac3d534c5c26ab8a057546308ced8068e7"
+    },
+    "benchmark_configs/protocols/synthetic_tss_smoke.yaml": {
+      "config_hash": "b2fcfc1370b22326",
+      "sha256": "1354daa8908a5d21a3d37bc991e2e18864b8521b3ecc052629a99544cf465568"
+    },
+    "benchmark_configs/protocols/tss_c100_acc_edgegpu.yaml": {
+      "config_hash": "2f409eafaf6066c8",
+      "sha256": "564541fd1e853bfd524ce8c25e77925e0821578735d1911b8c41b2fb1b659d14"
+    },
+    "benchmark_configs/protocols/tss_c100_acc_flops_edgegpu.yaml": {
+      "config_hash": "769b409895042cd7",
+      "sha256": "b9b0a02cdcd3e4623b41075ee788b28b79cad4d958e4b3195358a52a730ef474"
+    },
+    "benchmark_configs/protocols/tss_c100_acc_flops_edgegpu_pixel3.yaml": {
+      "config_hash": "2d3ac4c0b802668a",
+      "sha256": "e4b0758927c5dfe927276c28628af2192acfd901748c9f3ffb4c459f2c2a135b"
+    },
+    "benchmark_configs/protocols/tss_c100_acc_params.yaml": {
+      "config_hash": "1947e74a1e466cca",
+      "sha256": "87aaff79bc1eca980c3e6a9a6757d8f5d6460dde4a59a267d506eafb21bd3626"
+    },
+    "benchmark_configs/protocols/tss_c10_acc_edgegpu.yaml": {
+      "config_hash": "8989208ed072b624",
+      "sha256": "7058e99f5869877c5e1f9a5ad92e2d9f9b3e01a2a9f154b8137afb9acbb319cc"
+    },
+    "benchmark_configs/protocols/tss_c10_acc_flops_edgegpu.yaml": {
+      "config_hash": "9d3e66da1f0d1bb8",
+      "sha256": "d2f66dc6216596244d7e4b016c59c45f8a9284c2f695955b40bbd942c29c4010"
+    },
+    "benchmark_configs/protocols/tss_c10_acc_flops_edgegpu_pixel3.yaml": {
+      "config_hash": "1ff451e00135d503",
+      "sha256": "6d0062f8245a33d038cf30142e32f034d6190af7dc178ff4110ba5306445646f"
+    },
+    "benchmark_configs/protocols/tss_c10_acc_params.yaml": {
+      "config_hash": "d3e2eadb0e96695d",
+      "sha256": "6e5e970d4fe9cdef5d6b4d7c47e914138d7f057d99869b518236aec8e9a795e8"
+    },
+    "benchmark_configs/protocols/tss_in16_acc_edgegpu.yaml": {
+      "config_hash": "93c7cd082f039ffb",
+      "sha256": "9bfdd38271ab1496d96edb83592a15e5a5b123257a8776c094d6e6c0a6f6a068"
+    },
+    "benchmark_configs/protocols/tss_in16_acc_flops_edgegpu.yaml": {
+      "config_hash": "18efd255e2a2b812",
+      "sha256": "953d1713c533e36fed57c707a85950d1cf2838c45ac20541f3d2d9a6ecb3cf47"
+    },
+    "benchmark_configs/protocols/tss_in16_acc_flops_edgegpu_pixel3.yaml": {
+      "config_hash": "33f734552ae78c74",
+      "sha256": "ea3541eeb3ad980715f832ffa56b30d45f4434bda76fcf756272502edcef24fb"
+    },
+    "benchmark_configs/protocols/tss_in16_acc_params.yaml": {
+      "config_hash": "480a5093f4cf91c0",
+      "sha256": "dfe4cba21b5f8b00fe97bdee18e209f040a9219f780b4f56543348646da40bea"
+    },
+    "benchmark_configs/variants/moqnas_frozen_noxover.yaml": {
+      "config_hash": "88c1976cb27e13d8",
+      "sha256": "2ac5fd647e45a75de7d24c5705808000dab4aa29ff9e6fee56b3fe2095d2e487"
+    },
+    "benchmark_configs/variants/moqnas_frozen_xover.yaml": {
+      "config_hash": "a452199adecf8cd0",
+      "sha256": "ce92f7f70eb3b8fe8225453948094ce7ece882d53e2a7814b6d4b3e1f3258646"
+    },
+    "benchmark_configs/variants/moqnas_globalk_noxover.yaml": {
+      "config_hash": "b010371642aced4d",
+      "sha256": "7c10b85349ed8a105161eb853c56cc184d5e255a413b719a7888e2376938c832"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_noxover.yaml": {
+      "config_hash": "4b11c9f82fa13376",
+      "sha256": "4d1beb57ef21b9b7bf906affec847569e8145cfa8727e5a30aa5f039fa7049c4"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover.yaml": {
+      "config_hash": "af2a75acdf7ff86c",
+      "sha256": "237fd89b5eb66779101bdb5959f06288efb636d42a7a9d5e57a1597e09fda5c0"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover__archive_evaluated_id.yaml": {
+      "config_hash": "d37ad6762be3e945",
+      "sha256": "5e82b06e013df672b716b82c5b6a1148d13737e647177f982fb593691b9a5d89"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover__archive_survivors_genotype.yaml": {
+      "config_hash": "a4cf44add6338fda",
+      "sha256": "5dca6817a8175917232c09e8261616ccf861a0e7a024a3ccb3071f60d97c3d29"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover__archive_survivors_id.yaml": {
+      "config_hash": "158648eaaa1c980c",
+      "sha256": "05a8f5b0e75c9e57b55a5045dbddf1ec77194ee7e07a5adac6b9a9350f52cf29"
+    },
+    "benchmark_configs/variants/moqnas_topk_orig_noxover.yaml": {
+      "config_hash": "f36f56a3354c2840",
+      "sha256": "fe40c31273144facb355704795c16a84233eea704e8766b2935957759f4b499f"
+    },
+    "benchmark_configs/variants/moqnas_topk_orig_xover.yaml": {
+      "config_hash": "c497d51a6808bf3e",
+      "sha256": "805a62b9ca86c8d0c09b2a518cfcad0afb6622ea8c600bac24e3d4c727c6dcf7"
+    },
+    "benchmark_configs/variants/nsga2.yaml": {
+      "config_hash": "4d9e8888b04118fd",
+      "sha256": "f237bd5cc092c90e13f1a6f80bee5603626faeea551d2ffc33fd91d4e262c5cc"
+    },
+    "benchmark_configs/variants/nsga3.yaml": {
+      "config_hash": "18f202e5d5ed7bad",
+      "sha256": "4dc4350b08fb81a2a66f2bbc4071db7fb9944a6c7b5e4a6bcfdc647ddc7f5b75"
+    },
+    "benchmark_configs/variants/random_search.yaml": {
+      "config_hash": "66d4beecf7a938f5",
+      "sha256": "749e609238a72058734a90d59e0ca0a0c4f1211033dbe03411cec325e0b7e07c"
+    }
+  },
+  "data_files": {
+    "data/benchmarks/raw/HW-NAS-Bench-v1_0.pickle": {
+      "bytes": 10782467,
+      "present": true,
+      "sha256": "57f92c2d7b88814fa337d00f4597c8ca30d507c5a855c18d6fac57e5ad872700"
+    },
+    "data/benchmarks/raw/NATS-sss-v1_0-50262-simple.tar": {
+      "bytes": 1086300160,
+      "present": true,
+      "sha256": "cd4f04909965f51520bd15772e92cc083a862919734fab9076a4eb0d38b1bb91"
+    },
+    "data/benchmarks/raw/NATS-tss-v1_0-3ffb9-simple.tar": {
+      "bytes": 1145989120,
+      "present": true,
+      "sha256": "580fd8f3425fed9f495640b0f12ccb7744f89dec7aff263bd75aed37ab0b8bb6"
+    },
+    "data/benchmarks/tables/nats_sss.json": {
+      "bytes": 21594,
+      "present": true,
+      "sha256": "af6fa95e48d03661f3f2b01defae916b1319aba10319e6e1a893331de29c51d1"
+    },
+    "data/benchmarks/tables/nats_sss.npz": {
+      "bytes": 8187987,
+      "present": true,
+      "sha256": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2"
+    },
+    "data/benchmarks/tables/nats_tss.json": {
+      "bytes": 23970,
+      "present": true,
+      "sha256": "de4ea2b88ac03302b4406cad4b969493a8db294b46e8341d2ea0a3170a6e4c08"
+    },
+    "data/benchmarks/tables/nats_tss.npz": {
+      "bytes": 4299339,
+      "present": true,
+      "sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/tables/synthetic_tss.json": {
+      "bytes": 692,
+      "present": true,
+      "sha256": "162a1ab55d5d17ac5b8606658cbb42335d186152acaa64660c744d6a470a714b"
+    },
+    "data/benchmarks/tables/synthetic_tss.npz": {
+      "bytes": 447674,
+      "present": true,
+      "sha256": "7a9eb64bfcf191a703e662efbc41854346bb95da970ea04046c500799e9fe11a"
+    }
+  },
+  "environment": {
+    "libraries": {
+      "nats_bench": "unknown",
+      "numpy": "2.2.6",
+      "pymoo": "0.6.2",
+      "scipy": "1.15.3",
+      "torch": "2.14.1",
+      "yaml": "6.0.1"
+    },
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.10.22"
+  },
+  "extracted_dirs": {
+    "data/benchmarks/raw/sss/NATS-sss-v1_0-50262-simple": {
+      "bytes": 1061472103,
+      "digest": "281417b09ee72de1ba028d96bfdcfcdedaa9b61104a91da69cee2b9ed6842c8d",
+      "files": 32769,
+      "present": true
+    },
+    "data/benchmarks/raw/tss/NATS-tss-v1_0-3ffb9-simple": {
+      "bytes": 1133991813,
+      "digest": "3ab30b9fc85006f31ebf8f211c1bad7164a35cbdaabe27029aca4bd19b21fd3d",
+      "files": 15626,
+      "present": true
+    }
+  },
+  "fixtures": {
+    "tests/benchmarks/fixtures/native_regression_2f265be.json": {
+      "bytes": 2459,
+      "present": true,
+      "sha256": "a5316ca22d16408310689d07279b97f67d0c30f13024e54b5e706a4cafb6e7c3"
+    }
+  },
+  "manifest_version": 2,
+  "references": {
+    "data/benchmarks/references/sss_c100_acc_params.json": {
+      "front_size": 84,
+      "hv_star": 1.0883793345432105,
+      "indicator_version": "1",
+      "sha256": "f0b06b44109bc2e56684733aa817ca6f02f201d37faec295de91f0a87f1eb1ee",
+      "table_sha256": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2"
+    },
+    "data/benchmarks/references/sss_c100_acc_params_natslat.json": {
+      "front_size": 311,
+      "hv_star": 1.1814315943803995,
+      "indicator_version": "1",
+      "sha256": "49db8a0bf1acb4e9f98cbc54ece27f97c079f5778e962eaab9c9fa4f19a1acef",
+      "table_sha256": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2"
+    },
+    "data/benchmarks/references/sss_c10_acc_params.json": {
+      "front_size": 88,
+      "hv_star": 1.0916374350674172,
+      "indicator_version": "1",
+      "sha256": "eff51a09274c2f030d64de0c9a5cf59c64f793f44f73b9526a12b9dae7626f4c",
+      "table_sha256": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2"
+    },
+    "data/benchmarks/references/sss_c10_acc_params_natslat.json": {
+      "front_size": 370,
+      "hv_star": 1.172403184489322,
+      "indicator_version": "1",
+      "sha256": "745df858973ea550b3bd6cbf82b58d9c117e0480ddc126b49cd09edc15f5eb26",
+      "table_sha256": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2"
+    },
+    "data/benchmarks/references/sss_in16_acc_params.json": {
+      "front_size": 77,
+      "hv_star": 1.0148355459558691,
+      "indicator_version": "1",
+      "sha256": "645d5bb9b26835c65532f5593fd42191d88648417e780d1ba280f1130b098906",
+      "table_sha256": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2"
+    },
+    "data/benchmarks/references/sss_in16_acc_params_natslat.json": {
+      "front_size": 312,
+      "hv_star": 1.0916713083984646,
+      "indicator_version": "1",
+      "sha256": "098ddaa1f6b23c3a7d077d92d4bb007a3978bf209fc42d5bfaa9946b68d301a4",
+      "table_sha256": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2"
+    },
+    "data/benchmarks/references/synthetic_tss_smoke.json": {
+      "front_size": 45,
+      "hv_star": 1.0187928245607774,
+      "indicator_version": "1",
+      "sha256": "2229b0c5758a17d83f9fc1abb804eeb5e0079a2ed8d944c26cb0e28532ed0f2f",
+      "table_sha256": "7a9eb64bfcf191a703e662efbc41854346bb95da970ea04046c500799e9fe11a"
+    },
+    "data/benchmarks/references/tss_c100_acc_edgegpu.json": {
+      "front_size": 29,
+      "hv_star": 1.0219199738301699,
+      "indicator_version": "1",
+      "sha256": "cdb75ebf07f11c2f021ec025ed1e545d4deb39b6cdd560b4ce5c2ddf856c9de4",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_c100_acc_flops_edgegpu.json": {
+      "front_size": 102,
+      "hv_star": 1.1517104363831219,
+      "indicator_version": "1",
+      "sha256": "bcfa2993015c1a39eac0c5a849e31df2bb2c0118da1492a7d5c88f4d43998078",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_c100_acc_flops_edgegpu_pixel3.json": {
+      "front_size": 242,
+      "hv_star": 1.2267077413422636,
+      "indicator_version": "1",
+      "sha256": "d92c469651dec4100b5905c8bdf37657006dcc8ba3d91383780783a689b712bf",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_c100_acc_params.json": {
+      "front_size": 16,
+      "hv_star": 1.0577192712428574,
+      "indicator_version": "1",
+      "sha256": "fedb23af838f3a10f28d07d000cc1c1100d714c69e5cddc1a6a7406737a1be4b",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_c10_acc_edgegpu.json": {
+      "front_size": 25,
+      "hv_star": 1.0495763584760165,
+      "indicator_version": "1",
+      "sha256": "fec7fc94d5159eb883158ac441a53c9c0a14ed833bc8bce5a595752a197d3a41",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_c10_acc_flops_edgegpu.json": {
+      "front_size": 80,
+      "hv_star": 1.1438335474634225,
+      "indicator_version": "1",
+      "sha256": "554366529d692be66c0fbd1221afa4b833934ec031195b6f8b87c362c41aa3a1",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_c10_acc_flops_edgegpu_pixel3.json": {
+      "front_size": 238,
+      "hv_star": 1.2047566730299035,
+      "indicator_version": "1",
+      "sha256": "95123f667837bfeee0701512cb303af60625fe1e752c0ad0e069b77d3a30df2d",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_c10_acc_params.json": {
+      "front_size": 14,
+      "hv_star": 1.037397372861172,
+      "indicator_version": "1",
+      "sha256": "bfc5f9a70e77c505faf53245cf304f95e6e137e16f19360b833e9b1b60fdacb2",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_in16_acc_edgegpu.json": {
+      "front_size": 41,
+      "hv_star": 1.0000151758430096,
+      "indicator_version": "1",
+      "sha256": "7381d7226fb367aced8528829f7718fed2dcd9f371e808e4b43a254b45223875",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_in16_acc_flops_edgegpu.json": {
+      "front_size": 117,
+      "hv_star": 1.0614473539924438,
+      "indicator_version": "1",
+      "sha256": "99062f3b6dd47ce5a240687a5f77ef879ad425b9e09d8db81b70cc670f650dcb",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_in16_acc_flops_edgegpu_pixel3.json": {
+      "front_size": 286,
+      "hv_star": 1.1115530044007427,
+      "indicator_version": "1",
+      "sha256": "e175c8d4534f46640a069f07e7b98aaae090f044fed266f3355e1158820f12b7",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/references/tss_in16_acc_params.json": {
+      "front_size": 14,
+      "hv_star": 1.0178900862524805,
+      "indicator_version": "1",
+      "sha256": "aa7551776e4c6834f0c47048759addda9b78cd537b7991cd2aee9aee3ea5776b",
+      "table_sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    }
+  },
+  "tables": {
+    "data/benchmarks/tables/nats_sss.npz": {
+      "checks": {
+        "nats": {
+          "bijection_with_all_genotypes": true,
+          "distinct_arch_str": true,
+          "file_index_matches_meta": true,
+          "genotype_roundtrip": true,
+          "meta_archs_count": 32768,
+          "unreadable_files": []
+        }
+      },
+      "columns": 75,
+      "columns_digest": "e1547c78ce0e92c6c312a88095df10ebea81c5383041c8ba665a4d1b646601cd",
+      "complete": true,
+      "rows": 32768,
+      "sha256_npz": "a4d798856bba7a6b1ef22f13e77c5d15304ed9281cf09aba579d687e7161d9d2",
+      "space": "nats_sss",
+      "synthetic": false
+    },
+    "data/benchmarks/tables/nats_tss.npz": {
+      "checks": {
+        "hwnas": {
+          "ImageNet16-120": {
+            "all_nats_archs_found": true,
+            "rows": 15625,
+            "same_index_as_nats": true
+          },
+          "cifar10": {
+            "all_nats_archs_found": true,
+            "rows": 15625,
+            "same_index_as_nats": true
+          },
+          "cifar100": {
+            "all_nats_archs_found": true,
+            "rows": 15625,
+            "same_index_as_nats": true
+          }
+        },
+        "nats": {
+          "bijection_with_all_genotypes": true,
+          "distinct_arch_str": true,
+          "file_index_matches_meta": true,
+          "genotype_roundtrip": true,
+          "meta_archs_count": 15625,
+          "unreadable_files": []
+        }
+      },
+      "columns": 84,
+      "columns_digest": "52aa30ade81d2c7fd482c98d43d1f2e8f9d60642fb80e8411d12810531e7776b",
+      "complete": true,
+      "rows": 15625,
+      "sha256_npz": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69",
+      "space": "nats_tss",
+      "synthetic": false
+    },
+    "data/benchmarks/tables/synthetic_tss.npz": {
+      "checks": null,
+      "columns": 4,
+      "columns_digest": "22ac8084e2df31e5acfb41f0fb55d39c8555a289fceca29787cf57fb5f6f79dc",
+      "complete": true,
+      "rows": 15625,
+      "sha256_npz": "7a9eb64bfcf191a703e662efbc41854346bb95da970ea04046c500799e9fe11a",
+      "space": "nats_tss",
+      "synthetic": true
+    }
+  }
+}
