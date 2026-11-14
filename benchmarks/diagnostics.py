@@ -7,6 +7,7 @@ the table, which the search never reads for that purpose.
 Front quality is measured on two sets, kept apart on purpose:
 - ``trace``: non-dominated set of every evaluated architecture (main indicator);
 - ``archive``: the algorithm's retained archive at the last generation.
+Indicator definitions and the per-instance reference: ``benchmarks.indicators``.
 """
 import json
 import os
@@ -14,7 +15,8 @@ import pickle
 
 import numpy as np
 
-from .pareto_tools import hypervolume, igd_plus, nondominated_mask, to_min
+from . import indicators as I
+from .pareto_tools import nondominated_mask, to_min
 
 
 # ---------------------------------------------------------------- PMF ------
@@ -58,36 +60,20 @@ def extreme_direction_gap(P: np.ndarray, ref_dirs, ind_to_dir) -> float:
 # ------------------------------------------------------------ fronts -------
 
 def reference_front(table, objective_columns, senses):
-    """Exact front of the table (minimisation form), its ideal and nadir."""
-    F = to_min(np.column_stack([table.column(c) for c in objective_columns]), senses)
-    ok = np.all(np.isfinite(F), axis=1)
-    rows = np.flatnonzero(ok)[nondominated_mask(F[ok])]
-    front = F[rows]
-    return {"rows": rows, "front": front, "ideal": front.min(axis=0), "nadir": front.max(axis=0)}
-
-
-def _norm(F, ref):
-    span = np.where(ref["nadir"] > ref["ideal"], ref["nadir"] - ref["ideal"], 1.0)
-    return (F - ref["ideal"]) / span
+    """Per-instance reference (exact front, ideal, nadir, HV*); see ``indicators``."""
+    return I.build_reference(table, objective_columns, senses)
 
 
 def front_quality(F_min: np.ndarray, rows, ref) -> dict:
     """HV/HV*, IGD+ and exact-front recall of a set of evaluated solutions."""
-    if len(F_min) == 0:
-        return {"hv_ratio": 0.0, "igd_plus": float("inf"), "exact_front_found": 0, "nd_points": 0}
+    F_min = np.asarray(F_min, dtype=float).reshape(-1, ref["num_objectives"])
     nd = nondominated_mask(F_min)
-    Fn = _norm(F_min[nd], ref)
-    R = _norm(ref["front"], ref)
-    point = np.full(F_min.shape[1], 1.1)
-    hv_star = hypervolume(R, point)
-    exact = set(int(r) for r in ref["rows"])
-    found = {int(r) for r in np.asarray(rows)[nd]} & exact
     return {
-        "hv_ratio": hypervolume(Fn, point) / hv_star if hv_star > 0 else float("nan"),
-        "igd_plus": igd_plus(Fn, R),
-        "exact_front_found": len(found),
-        "exact_front_size": len(exact),
-        "nd_points": int(len(np.unique(F_min[nd], axis=0))),
+        "hv_ratio": I.hv_ratio(F_min, ref),
+        "igd_plus": I.igd_plus_to_front(F_min, ref),
+        "exact_front_found": I.exact_front_found(rows, F_min, ref),
+        "exact_front_size": len(ref["rows"]),
+        "nd_points": int(len(np.unique(F_min[nd], axis=0))) if len(F_min) else 0,
     }
 
 
@@ -114,6 +100,13 @@ def diagnose_run(run_dir: str, table, ref=None) -> dict:
         "repetition_rate": float(1 - len(np.unique(rows)) / max(1, len(rows))),
     }
     out.update({f"trace_{k}": v for k, v in front_quality(true_F, rows, ref).items()})
+    # anytime: rows of the trace are in request order (generation, position)
+    order = np.lexsort((trace["position"], trace["generation"]))
+    t, curve = I.anytime_hv(true_F[order], ref)
+    out["trace_hv_auc"] = float(curve.mean())
+    out["anytime_requests"] = t.tolist()
+    out["anytime_hv_ratio"] = curve.tolist()
+    out["indicator_version"] = I.INDICATOR_VERSION
 
     archive = meta.get("final_archive")
     if archive:

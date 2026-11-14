@@ -20,11 +20,13 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from benchmarks import indicators as I  # noqa: E402
 from benchmarks.diagnostics import a12, bootstrap_ci_median_diff, diagnose_run, holm, reference_front  # noqa: E402
 from benchmarks.table import BenchmarkTable  # noqa: E402
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MAIN = ["trace_hv_ratio", "trace_igd_plus", "trace_exact_front_found", "unique_architectures",
+REFERENCE_DIR = os.path.join(PROJECT_ROOT, "data", "benchmarks", "references")
+MAIN = ["trace_hv_auc", "trace_hv_ratio", "trace_igd_plus", "trace_exact_front_found", "unique_architectures",
         "repetition_rate", "archive_size", "archive_recall_of_trace_front", "archive_dominated_members",
         "pmf_entropy_final", "pmf_jsd_between_individuals", "pmf_extreme_direction_gap"]
 
@@ -45,7 +47,15 @@ def main():
     table_path = first["table"]["path"]
     table = BenchmarkTable.load(table_path if os.path.isabs(table_path) else os.path.join(PROJECT_ROOT, table_path))
     senses = [o["sense"] for o in first["objectives"]]
-    ref = reference_front(table, [o["column"] for o in first["objectives"]], senses)
+    ref_path = os.path.join(REFERENCE_DIR, first["protocol"]["name"] + ".json")
+    if os.path.exists(ref_path):
+        ref = I.load_reference(ref_path, table)
+        if ref["objective_columns"] != [o["column"] for o in first["objectives"]]:
+            sys.exit(f"{ref_path} does not match the protocol objectives")
+        print("reference:", os.path.relpath(ref_path, PROJECT_ROOT))
+    else:
+        ref = reference_front(table, [o["column"] for o in first["objectives"]], senses)
+        print("reference: built from the table (no stored reference for this protocol)")
 
     rows = []
     for m in metas:
@@ -56,7 +66,8 @@ def main():
         if meta["table"]["sha256"] != table.sha256:
             sys.exit(f"{m}: different table hash; runs of different tables cannot be compared")
         d = diagnose_run(os.path.dirname(m), table, ref)
-        d.pop("pmf_entropy_by_generation", None)
+        for k in ("pmf_entropy_by_generation", "anytime_requests", "anytime_hv_ratio"):
+            d.pop(k, None)
         rows.append(d)
 
     keys = sorted({k for r in rows for k in r})
@@ -80,7 +91,7 @@ def main():
     comp = []
     if args.reference not in by:
         sys.exit(f"reference variant {args.reference!r} not found among {variants}")
-    for k in ("trace_hv_ratio", "trace_igd_plus"):
+    for k in ("trace_hv_auc", "trace_hv_ratio", "trace_igd_plus"):
         y = [r[k] for r in by[args.reference]]
         block = []
         for v in variants:
