@@ -1,12 +1,12 @@
-"""Data report of an exported NATS TSS table (stage 0).
+"""Data report of an exported NATS table (TSS or SSS).
 
     python scripts/benchmarks/table_report.py data/benchmarks/tables/nats_tss.npz \
         [--out data/benchmarks/reports/nats_tss]
 
 Writes ``report.json`` and ``report.md`` with: seeds per fidelity, NaN and
 distinct values per column, Kendall tau between candidate objectives,
-exact-front sizes of the candidate formulations (T-2a, T-2b, T-3, T-3e) and
-isomorphism classes of the cell (computational-graph equivalence).
+exact-front sizes of the candidate formulations (2, 3 and 4 objectives) and,
+for TSS, isomorphism classes of the cell (computational-graph equivalence).
 Reads only the table; it runs no search.
 """
 import argparse
@@ -28,9 +28,19 @@ DATASETS = {  # search split for each dataset (test splits are never used in sea
     "cifar100": ("cifar100", "hw_cifar100"),
     "ImageNet16-120": ("ImageNet16_120", "hw_ImageNet16_120"),
 }
+TOP_HP = {"nats_tss": "200", "nats_sss": "90"}
 
 
-def candidate_columns(nats, hw):
+def candidate_columns(nats, hw, space="nats_tss"):
+    if space == "nats_sss":
+        return {
+            "val_acc_hp90": f"{nats}__hp90__x_valid_acc",
+            "val_acc_hp12": f"{nats}__hp12__x_valid_acc",
+            "val_acc_hp01": f"{nats}__hp01__x_valid_acc",
+            "params": f"{nats}__params",
+            "flops": f"{nats}__flops",
+            "nats_latency": f"{nats}__latency",
+        }
     return {
         "val_acc_hp200": f"{nats}__hp200__x_valid_acc",
         "val_acc_hp12": f"{nats}__hp12__x_valid_acc",
@@ -47,7 +57,16 @@ def candidate_columns(nats, hw):
     }
 
 
-def formulations(c):
+def formulations(c, space="nats_tss"):
+    if space == "nats_sss":
+        acc = (c["val_acc_hp90"], "max")
+        return {
+            "S-2a (acc, params)": [acc, (c["params"], "min")],
+            "S-2b (acc, flops)": [acc, (c["flops"], "min")],
+            "S-2c (acc, nats_lat)": [acc, (c["nats_latency"], "min")],
+            "S-3 (acc, params, nats_lat)": [acc, (c["params"], "min"), (c["nats_latency"], "min")],
+            "S-3b (acc, flops, nats_lat)": [acc, (c["flops"], "min"), (c["nats_latency"], "min")],
+        }
     return {
         "T-2a (acc, params)": [(c["val_acc_hp200"], "max"), (c["params"], "min")],
         "T-2b (acc, edgegpu_lat)": [(c["val_acc_hp200"], "max"), (c["edgegpu_latency"], "min")],
@@ -57,6 +76,12 @@ def formulations(c):
                                          (c["pixel3_latency"], "min")],
         "T-3e (acc, edgegpu_lat, edgegpu_energy)": [(c["val_acc_hp200"], "max"), (c["edgegpu_latency"], "min"),
                                                     (c["edgegpu_energy"], "min")],
+        "T-4 (acc, flops, edgegpu_lat, pixel3_lat)": [(c["val_acc_hp200"], "max"), (c["flops"], "min"),
+                                                      (c["edgegpu_latency"], "min"), (c["pixel3_latency"], "min")],
+        "T-4r (acc, flops, edgegpu_lat, raspi4_lat)": [(c["val_acc_hp200"], "max"), (c["flops"], "min"),
+                                                       (c["edgegpu_latency"], "min"), (c["raspi4_latency"], "min")],
+        "T-4e (acc, flops, edgegpu_lat, edgegpu_energy)": [(c["val_acc_hp200"], "max"), (c["flops"], "min"),
+                                                           (c["edgegpu_latency"], "min"), (c["edgegpu_energy"], "min")],
     }
 
 
@@ -124,10 +149,39 @@ def main():
     rep["seeds"] = {c: {str(k): v for k, v in sorted(Counter(table.column(c).astype(int).tolist()).items())}
                     for c in cols if c.endswith("__n_seeds")}
 
+    space = table.metadata.get("space")
+    rep["space"] = space
+    if space == "nats_tss":
+        rep["isomorphism"] = isomorphism(table)
+    rep["datasets"] = {}
+    for ds, (nats, hw) in DATASETS.items():
+        c = candidate_columns(nats, hw, space)
+        c = {k: v for k, v in c.items() if v in table.columns}
+        names = list(c)
+        tau = {a: {b: kendall(table.column(c[a]), table.column(c[b])) for b in names} for a in names}
+        acc = c[f"val_acc_hp{TOP_HP[space]}"]
+        d = {
+            "columns": c,
+            "kendall_tau": tau,
+            "tau_val_vs_test_top_fidelity": kendall(table.column(acc),
+                                                    table.column(f"{nats}__hp{TOP_HP[space]}__ori_test_acc")),
+            "fronts": {k: front_info(table, v) for k, v in formulations(c, space).items()},
+        }
+        rep["datasets"][ds] = d
+
+    with open(os.path.join(args.out, "report.json"), "w") as f:
+        json.dump(rep, f, indent=2)
+    with open(os.path.join(args.out, "report.md"), "w") as f:
+        f.write(to_markdown(rep))
+    print(to_markdown(rep))
+
+
+def isomorphism(table):
+    rep = {}
     genos = [NATS_TSS.from_arch_str(s) for s in table.arch_strs]
     canon = [canonical_cell(g) for g in genos]
     classes = Counter(canon)
-    rep["isomorphism"] = {
+    rep = {
         "classes": len(classes),
         "zero_output_architectures": classes.get("zero", 0),
         "largest_class": max(classes.values()),
@@ -141,30 +195,10 @@ def main():
     for name in ("cifar10_valid__params", "cifar10_valid__flops", "hw_cifar10__edgegpu_latency",
                  "cifar10_valid__hp200__x_valid_acc"):
         x = table.column(name)
-        rep["isomorphism"][f"classes_with_identical_{name}"] = int(
+        rep[f"classes_with_identical_{name}"] = int(
             sum(len(np.unique(x[v][np.isfinite(x[v])])) <= 1 for v in multi))
-    rep["isomorphism"]["nontrivial_classes_excluding_zero"] = len(multi)
-
-    rep["datasets"] = {}
-    for ds, (nats, hw) in DATASETS.items():
-        c = candidate_columns(nats, hw)
-        c = {k: v for k, v in c.items() if v in table.columns}
-        names = list(c)
-        tau = {a: {b: kendall(table.column(c[a]), table.column(c[b])) for b in names} for a in names}
-        test_col = f"{nats}__hp200__ori_test_acc"
-        d = {
-            "columns": c,
-            "kendall_tau": tau,
-            "tau_val_vs_test_hp200": kendall(table.column(c["val_acc_hp200"]), table.column(test_col)),
-            "fronts": {k: front_info(table, v) for k, v in formulations(c).items()},
-        }
-        rep["datasets"][ds] = d
-
-    with open(os.path.join(args.out, "report.json"), "w") as f:
-        json.dump(rep, f, indent=2)
-    with open(os.path.join(args.out, "report.md"), "w") as f:
-        f.write(to_markdown(rep))
-    print(to_markdown(rep))
+    rep["nontrivial_classes_excluding_zero"] = len(multi)
+    return rep
 
 
 def to_markdown(rep):
@@ -179,18 +213,19 @@ def to_markdown(rep):
     L += ["", "## Valores distintos (columnas de coste)", "", "| Columna | Distintos |", "|---|---|"]
     L += [f"| `{c}` | {v['distinct']} |" for c, v in rep["columns"].items()
           if not ("_acc" in c or "n_seeds" in c or "train_time" in c)]
-    iso = rep["isomorphism"]
-    L += ["", "## Isomorfismo de la celda", "",
+    iso = rep.get("isomorphism")
+    L += [] if iso is None else ["", "## Isomorfismo de la celda", "",
           f"- Clases de equivalencia funcional: {iso['classes']} (de {rep['rows']})",
           f"- Arquitecturas con salida cero (sin camino entrada→salida): {iso['zero_output_architectures']}",
           f"- Clases no triviales (excluida la cero): {iso['nontrivial_classes_excluding_zero']}; "
           f"arquitecturas en clases con >1 miembro: {iso['architectures_in_nontrivial_classes']}; "
           f"clase mayor: {iso['largest_class']}"]
     L += [f"- Clases no triviales con `{k.split('identical_')[1]}` idéntico en todos sus miembros: {v}"
-          for k, v in iso.items() if k.startswith("classes_with_identical_")]
+          for k, v in (iso or {}).items() if k.startswith("classes_with_identical_")]
     for ds, d in rep["datasets"].items():
         names = list(d["columns"])
-        L += ["", f"## {ds}", "", f"- τ de Kendall validación vs test (hp200): {d['tau_val_vs_test_hp200']:.3f}", "",
+        L += ["", f"## {ds}", "",
+              f"- τ de Kendall validación vs test (máxima fidelidad): {d['tau_val_vs_test_top_fidelity']:.3f}", "",
               "### Frentes exactos", "", "| Formulación | Filas en el frente | Vectores distintos | Filas con NaN excluidas |",
               "|---|---|---|---|"]
         L += [f"| {k} | {v['front_rows']} | {v['front_distinct_vectors']} | {v['rows_with_nan_excluded']} |"
