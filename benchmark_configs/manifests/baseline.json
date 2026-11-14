@@ -1,0 +1,192 @@
+{
+  "base_commit": "2f265be",
+  "code": {
+    "branch": "benchmark-integration",
+    "commit": "d92ed620644d8650f690e78d7dc867bbb3193290",
+    "dirty": true,
+    "source_digest": "bf5029f3b98d161b183f21fb4909a18bf72a1e08b5527185945407f30772ad74",
+    "source_files": 217
+  },
+  "configs": {
+    "benchmark_configs/matrices/stage2_archive.yaml": {
+      "config_hash": "3af69184273f5f00",
+      "sha256": "2fdf0af8cae09c1ea3f46c873dba1901e571ddbd9b2307d44025bc1f04f3c728"
+    },
+    "benchmark_configs/matrices/stage2_learning_controls.yaml": {
+      "config_hash": "75c8abc401966028",
+      "sha256": "6a2415c7511d64999d8f6f831968a9a09fafff0406bd3d00ad50a20204495bb3"
+    },
+    "benchmark_configs/protocols/synthetic_tss_smoke.yaml": {
+      "config_hash": "b2fcfc1370b22326",
+      "sha256": "1354daa8908a5d21a3d37bc991e2e18864b8521b3ecc052629a99544cf465568"
+    },
+    "benchmark_configs/protocols/tss_c10_acc_edgegpu.yaml": {
+      "config_hash": "8989208ed072b624",
+      "sha256": "7058e99f5869877c5e1f9a5ad92e2d9f9b3e01a2a9f154b8137afb9acbb319cc"
+    },
+    "benchmark_configs/protocols/tss_c10_acc_params.yaml": {
+      "config_hash": "d3e2eadb0e96695d",
+      "sha256": "6e5e970d4fe9cdef5d6b4d7c47e914138d7f057d99869b518236aec8e9a795e8"
+    },
+    "benchmark_configs/variants/moqnas_frozen_noxover.yaml": {
+      "config_hash": "88c1976cb27e13d8",
+      "sha256": "2ac5fd647e45a75de7d24c5705808000dab4aa29ff9e6fee56b3fe2095d2e487"
+    },
+    "benchmark_configs/variants/moqnas_frozen_xover.yaml": {
+      "config_hash": "a452199adecf8cd0",
+      "sha256": "ce92f7f70eb3b8fe8225453948094ce7ece882d53e2a7814b6d4b3e1f3258646"
+    },
+    "benchmark_configs/variants/moqnas_globalk_noxover.yaml": {
+      "config_hash": "b010371642aced4d",
+      "sha256": "7c10b85349ed8a105161eb853c56cc184d5e255a413b719a7888e2376938c832"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_noxover.yaml": {
+      "config_hash": "4b11c9f82fa13376",
+      "sha256": "4d1beb57ef21b9b7bf906affec847569e8145cfa8727e5a30aa5f039fa7049c4"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover.yaml": {
+      "config_hash": "af2a75acdf7ff86c",
+      "sha256": "237fd89b5eb66779101bdb5959f06288efb636d42a7a9d5e57a1597e09fda5c0"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover__archive_evaluated_id.yaml": {
+      "config_hash": "d37ad6762be3e945",
+      "sha256": "5e82b06e013df672b716b82c5b6a1148d13737e647177f982fb593691b9a5d89"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover__archive_survivors_genotype.yaml": {
+      "config_hash": "a4cf44add6338fda",
+      "sha256": "5dca6817a8175917232c09e8261616ccf861a0e7a024a3ccb3071f60d97c3d29"
+    },
+    "benchmark_configs/variants/moqnas_topk_directed_xover__archive_survivors_id.yaml": {
+      "config_hash": "158648eaaa1c980c",
+      "sha256": "05a8f5b0e75c9e57b55a5045dbddf1ec77194ee7e07a5adac6b9a9350f52cf29"
+    },
+    "benchmark_configs/variants/moqnas_topk_orig_noxover.yaml": {
+      "config_hash": "f36f56a3354c2840",
+      "sha256": "fe40c31273144facb355704795c16a84233eea704e8766b2935957759f4b499f"
+    },
+    "benchmark_configs/variants/moqnas_topk_orig_xover.yaml": {
+      "config_hash": "c497d51a6808bf3e",
+      "sha256": "805a62b9ca86c8d0c09b2a518cfcad0afb6622ea8c600bac24e3d4c727c6dcf7"
+    },
+    "benchmark_configs/variants/nsga2.yaml": {
+      "config_hash": "4d9e8888b04118fd",
+      "sha256": "f237bd5cc092c90e13f1a6f80bee5603626faeea551d2ffc33fd91d4e262c5cc"
+    },
+    "benchmark_configs/variants/nsga3.yaml": {
+      "config_hash": "18f202e5d5ed7bad",
+      "sha256": "4dc4350b08fb81a2a66f2bbc4071db7fb9944a6c7b5e4a6bcfdc647ddc7f5b75"
+    },
+    "benchmark_configs/variants/random_search.yaml": {
+      "config_hash": "66d4beecf7a938f5",
+      "sha256": "749e609238a72058734a90d59e0ca0a0c4f1211033dbe03411cec325e0b7e07c"
+    }
+  },
+  "data_files": {
+    "data/benchmarks/raw/HW-NAS-Bench-v1_0.pickle": {
+      "bytes": 10782467,
+      "present": true,
+      "sha256": "57f92c2d7b88814fa337d00f4597c8ca30d507c5a855c18d6fac57e5ad872700"
+    },
+    "data/benchmarks/raw/NATS-tss-v1_0-3ffb9-simple.tar": {
+      "bytes": 1145989120,
+      "present": true,
+      "sha256": "580fd8f3425fed9f495640b0f12ccb7744f89dec7aff263bd75aed37ab0b8bb6"
+    },
+    "data/benchmarks/tables/nats_tss.json": {
+      "bytes": 23970,
+      "present": true,
+      "sha256": "de4ea2b88ac03302b4406cad4b969493a8db294b46e8341d2ea0a3170a6e4c08"
+    },
+    "data/benchmarks/tables/nats_tss.npz": {
+      "bytes": 4299339,
+      "present": true,
+      "sha256": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69"
+    },
+    "data/benchmarks/tables/synthetic_tss.json": {
+      "bytes": 692,
+      "present": true,
+      "sha256": "162a1ab55d5d17ac5b8606658cbb42335d186152acaa64660c744d6a470a714b"
+    },
+    "data/benchmarks/tables/synthetic_tss.npz": {
+      "bytes": 447674,
+      "present": true,
+      "sha256": "7a9eb64bfcf191a703e662efbc41854346bb95da970ea04046c500799e9fe11a"
+    }
+  },
+  "environment": {
+    "libraries": {
+      "nats_bench": "unknown",
+      "numpy": "2.2.6",
+      "pymoo": "0.6.2",
+      "scipy": "1.15.3",
+      "torch": "2.14.1",
+      "yaml": "6.0.1"
+    },
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.10.22"
+  },
+  "extracted_dirs": {
+    "data/benchmarks/raw/tss/NATS-tss-v1_0-3ffb9-simple": {
+      "bytes": 1133991813,
+      "digest": "3ab30b9fc85006f31ebf8f211c1bad7164a35cbdaabe27029aca4bd19b21fd3d",
+      "files": 15626,
+      "present": true
+    }
+  },
+  "fixtures": {
+    "tests/benchmarks/fixtures/native_regression_2f265be.json": {
+      "bytes": 2459,
+      "present": true,
+      "sha256": "a5316ca22d16408310689d07279b97f67d0c30f13024e54b5e706a4cafb6e7c3"
+    }
+  },
+  "manifest_version": 1,
+  "tables": {
+    "data/benchmarks/tables/nats_tss.npz": {
+      "checks": {
+        "hwnas": {
+          "ImageNet16-120": {
+            "all_nats_archs_found": true,
+            "rows": 15625,
+            "same_index_as_nats": true
+          },
+          "cifar10": {
+            "all_nats_archs_found": true,
+            "rows": 15625,
+            "same_index_as_nats": true
+          },
+          "cifar100": {
+            "all_nats_archs_found": true,
+            "rows": 15625,
+            "same_index_as_nats": true
+          }
+        },
+        "nats": {
+          "bijection_with_all_genotypes": true,
+          "distinct_arch_str": true,
+          "file_index_matches_meta": true,
+          "genotype_roundtrip": true,
+          "meta_archs_count": 15625,
+          "unreadable_files": []
+        }
+      },
+      "columns": 84,
+      "columns_digest": "52aa30ade81d2c7fd482c98d43d1f2e8f9d60642fb80e8411d12810531e7776b",
+      "complete": true,
+      "rows": 15625,
+      "sha256_npz": "7d6720fc5a09805851f6a4a8da301b3f302bba3a9ac355652079b697b2d77e69",
+      "space": "nats_tss",
+      "synthetic": false
+    },
+    "data/benchmarks/tables/synthetic_tss.npz": {
+      "checks": null,
+      "columns": 4,
+      "columns_digest": "22ac8084e2df31e5acfb41f0fb55d39c8555a289fceca29787cf57fb5f6f79dc",
+      "complete": true,
+      "rows": 15625,
+      "sha256_npz": "7a9eb64bfcf191a703e662efbc41854346bb95da970ea04046c500799e9fe11a",
+      "space": "nats_tss",
+      "synthetic": true
+    }
+  }
+}
