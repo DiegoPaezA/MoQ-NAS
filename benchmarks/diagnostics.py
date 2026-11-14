@@ -48,17 +48,21 @@ def mean_pairwise_jsd(P: np.ndarray) -> float:
 
 
 def extreme_direction_gap(P: np.ndarray, ref_dirs, ind_to_dir) -> float:
-    """Mean total-variation distance between the PMFs of the two individuals
-    assigned to the extreme directions (one objective each). Bi-objective only."""
+    """Mean total-variation distance between the PMFs of the individuals assigned
+    to the extreme directions (one objective each), averaged over genes and over
+    every pair of objectives. With M = 2 there is a single pair. NaN if some
+    objective has no individual on its axis."""
     ref_dirs = np.asarray(ref_dirs, dtype=float)
-    if ref_dirs.shape[1] != 2:
+    M = ref_dirs.shape[1]
+    ext = [int(np.argmax(ref_dirs[:, m])) for m in range(M)]
+    if any(ref_dirs[e, m] < 1 - 1e-9 for m, e in enumerate(ext)):
         return float("nan")
-    ext = [int(np.argmax(ref_dirs[:, 0])), int(np.argmax(ref_dirs[:, 1]))]
     owners = [[i for i, d in enumerate(ind_to_dir) if d == e] for e in ext]
-    if not owners[0] or not owners[1]:
+    if not all(owners):
         return float("nan")
-    a, b = P[owners[0][0]], P[owners[1][0]]
-    return float(0.5 * np.abs(a - b).sum(axis=-1).mean())
+    tv = [0.5 * np.abs(P[owners[a][0]] - P[owners[b][0]]).sum(axis=-1).mean()
+          for a in range(M) for b in range(a + 1, M)]
+    return float(np.mean(tv))
 
 
 # ------------------------------------------------------------ fronts -------

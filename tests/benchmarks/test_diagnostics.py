@@ -45,6 +45,18 @@ class Indicators(unittest.TestCase):
         self.assertGreater(extreme_direction_gap(P, dirs, [0, 1, 2, 3, 4]), 0)
         self.assertGreater(mean_pairwise_jsd(P), 0)
 
+    def test_extreme_direction_gap_for_three_and_four_objectives(self):
+        u = [0.6, 0.1, 0.1, 0.1, 0.1]
+        P = np.full((5, 6, 5), 0.2)
+        P[0] = u                                               # only the first axis differs
+        tv = 0.5 * np.abs(np.array(u) - 0.2).sum()             # 0.4
+        dirs3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [.5, .5, 0], [.5, 0, .5]]
+        self.assertAlmostEqual(extreme_direction_gap(P, dirs3, [0, 1, 2, 3, 4]), 2 * tv / 3)
+        dirs4 = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [.5, .5, 0, 0]]
+        self.assertAlmostEqual(extreme_direction_gap(P, dirs4, [0, 1, 2, 3, 4]), 3 * tv / 6)
+        # an objective without an axis direction: undefined
+        self.assertTrue(np.isnan(extreme_direction_gap(P, [[1, 0, 0], [0, 1, 0], [.5, 0, .5]], [0, 1, 2])))
+
     def test_statistics_helpers(self):
         self.assertEqual(a12([2, 3], [0, 1]), 1.0)
         self.assertEqual(a12([1], [1]), 0.5)
