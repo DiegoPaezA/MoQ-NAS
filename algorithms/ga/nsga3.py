@@ -183,12 +183,14 @@ class NSGA3(NSGA2):
         try:
             ones = np.ones(M)
             a = np.linalg.solve(A, ones)
-            intercepts = 1.0 / a
+            with np.errstate(divide="ignore", invalid="ignore"):
+                intercepts = 1.0 / a
         except np.linalg.LinAlgError:
             pass
 
-        # Fallbacks if singular or bad intercepts
-        if intercepts is None or np.any(np.isnan(intercepts)) or np.any(intercepts <= _EPS):
+        # Fallbacks if singular or bad intercepts (an a_j == 0 gives an infinite
+        # intercept, which would zero that objective in the normalized space)
+        if intercepts is None or not np.all(np.isfinite(intercepts)) or np.any(intercepts <= _EPS):
             intercepts = np.max(Ft, axis=0)
         intercepts[intercepts < _EPS] = 1.0
 
