@@ -18,6 +18,10 @@ import numpy as np
 from . import indicators as I
 from .pareto_tools import nondominated_mask, to_min
 
+# Fixed request counts at which the front of everything evaluated so far is
+# also measured (roadmap v1.1, stage 2): HV/HV* saturates near the end of B.
+CHECKPOINTS = (100, 250, 500, 1000, 2000)
+
 
 # ---------------------------------------------------------------- PMF ------
 
@@ -107,6 +111,11 @@ def diagnose_run(run_dir: str, table, ref=None) -> dict:
     out["anytime_requests"] = t.tolist()
     out["anytime_hv_ratio"] = curve.tolist()
     out["indicator_version"] = I.INDICATOR_VERSION
+    F_ord = true_F[order]
+    for c in CHECKPOINTS:
+        if c <= len(F_ord):
+            out[f"hv_at_{c}"] = I.hv_ratio(F_ord[:c], ref)
+            out[f"igdp_at_{c}"] = I.igd_plus_to_front(F_ord[:c], ref)
 
     archive = meta.get("final_archive")
     if archive:

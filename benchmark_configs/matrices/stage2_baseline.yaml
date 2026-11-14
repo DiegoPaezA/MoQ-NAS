@@ -1,0 +1,25 @@
+# Roadmap v1.1, stage 2: baseline pilot of the original mechanism (no method changes).
+# Frozen: budget 2000 requests (from each protocol), table hashes in the manifest, indicator
+# version 1, Nq=5 / R=4 / N=20 with das-dennis directions, archive evaluated/genotype everywhere.
+# Exploratory seeds 1-10 only. Seeds 1001-1030 and the protocols listed under `reserved` are kept
+# for stage-5 confirmation and must not be run before then.
+name: stage2_baseline
+protocols:            # development instances (TSS CIFAR-10)
+  - tss_c10_acc_edgegpu                 # T-2b, M=2
+  - tss_c10_acc_flops_edgegpu           # T-3,  M=3
+  - tss_c10_acc_flops_edgegpu_pixel3    # T-4,  M=4 (exploratory diagnostic)
+variants:             # roadmap 3A.1 codes, run here only as baselines
+  E0: moqnas_frozen_noxover
+  E1: moqnas_globalk_noxover
+  E2: moqnas_topk_orig_noxover
+  E3: moqnas_topk_directed_noxover
+  E4: moqnas_frozen_xover
+  E5: moqnas_topk_orig_xover
+  E6: moqnas_topk_directed_xover
+baselines: [random_search, nsga2, nsga3_finite]
+reference_variant: moqnas_frozen_noxover
+seeds: 1-10
+neutral_objectives_also: [moqnas_globalk_noxover, moqnas_topk_orig_noxover, moqnas_topk_directed_noxover]
+reserved:
+  seeds: 1001-1030
+  protocols: [tss_c100_*, tss_in16_*, sss_*]

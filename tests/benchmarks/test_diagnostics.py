@@ -53,3 +53,30 @@ class Indicators(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RequestCheckpoints(unittest.TestCase):
+    """HV/HV* and IGD+ at fixed request counts are those of the trace prefix."""
+
+    def test_checkpoints_are_prefix_indicators(self):
+        from benchmarks import indicators as I
+        from benchmarks.diagnostics import diagnose_run
+        from tests.benchmarks._helpers import Workspace, load_trace
+        ws = Workspace(budget=500)
+        try:
+            meta = ws.run("moqnas_topk_directed_xover")
+            d = diagnose_run(ws.run_dir(meta), ws.table)
+            tr = load_trace(ws.run_dir(meta))
+            ref = reference_front(ws.table, ["val_acc", "latency_ms"], ["max", "min"])
+            order = np.lexsort((tr["position"], tr["generation"]))
+            F = to_min(np.column_stack([ws.table.column(c)[tr["row"][order]] for c in ("val_acc", "latency_ms")]),
+                       ["max", "min"])
+            for c in (100, 250, 500):
+                self.assertAlmostEqual(d[f"hv_at_{c}"], I.hv_ratio(F[:c], ref))
+                self.assertAlmostEqual(d[f"igdp_at_{c}"], I.igd_plus_to_front(F[:c], ref))
+            self.assertLessEqual(d["hv_at_100"], d["hv_at_250"])
+            self.assertLessEqual(d["hv_at_250"], d["hv_at_500"])
+            self.assertAlmostEqual(d["hv_at_500"], d["trace_hv_ratio"])
+            self.assertNotIn("hv_at_1000", d)        # beyond the budget: not reported
+        finally:
+            ws.cleanup()
