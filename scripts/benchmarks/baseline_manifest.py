@@ -1,14 +1,15 @@
-"""Manifest of the benchmark data and base configuration (roadmap stage 0).
+"""Manifest of the benchmark data and configuration (roadmap stages 0 and 1).
 
-    python scripts/benchmarks/baseline_manifest.py write  [--out benchmark_configs/manifests/baseline.json]
-    python scripts/benchmarks/baseline_manifest.py check  [--manifest benchmark_configs/manifests/baseline.json]
+    python scripts/benchmarks/baseline_manifest.py write  --out benchmark_configs/manifests/<stage>.json
+    python scripts/benchmarks/baseline_manifest.py check  [--manifest <file>]   # default: every manifest
 
 ``write`` records size and sha256 of every benchmark data file, a digest of
 the extracted NATS directory, the table structure, the hash of every
 protocol/variant/matrix, the native regression fixture, the code state and
-the environment. ``check`` recomputes everything and fails on any difference
-in data, tables or configurations; code and environment differences are
-reported but are not failures (they are expected after an approved change).
+the environment. ``check`` recomputes everything a manifest lists and fails
+if any listed item changed or disappeared; items added since the manifest
+was written, and differences in code and environment, are reported but are
+not failures (the stage-0 manifest stays verifiable after stage 1 adds data).
 The manifest is small and meant to be versioned; the data it describes is not.
 """
 import argparse
@@ -23,18 +24,25 @@ sys.path.insert(0, PROJECT_ROOT)
 
 from benchmarks.provenance import code_state, environment  # noqa: E402
 
-DEFAULT = os.path.join("benchmark_configs", "manifests", "baseline.json")
+MANIFEST_DIR = os.path.join("benchmark_configs", "manifests")
+DEFAULT = os.path.join(MANIFEST_DIR, "baseline.json")
 BASE_COMMIT = "2f265be"   # original code the native regression fixture was generated from
 DATA_FILES = [
     "data/benchmarks/raw/NATS-tss-v1_0-3ffb9-simple.tar",
     "data/benchmarks/raw/HW-NAS-Bench-v1_0.pickle",
+    "data/benchmarks/raw/NATS-sss-v1_0-50262-simple.tar",
     "data/benchmarks/tables/nats_tss.npz",
     "data/benchmarks/tables/nats_tss.json",
+    "data/benchmarks/tables/nats_sss.npz",
+    "data/benchmarks/tables/nats_sss.json",
     "data/benchmarks/tables/synthetic_tss.npz",
     "data/benchmarks/tables/synthetic_tss.json",
 ]
-EXTRACTED_DIRS = ["data/benchmarks/raw/tss/NATS-tss-v1_0-3ffb9-simple"]
-TABLES = ["data/benchmarks/tables/nats_tss.npz", "data/benchmarks/tables/synthetic_tss.npz"]
+EXTRACTED_DIRS = ["data/benchmarks/raw/tss/NATS-tss-v1_0-3ffb9-simple",
+                  "data/benchmarks/raw/sss/NATS-sss-v1_0-50262-simple"]
+TABLES = ["data/benchmarks/tables/nats_tss.npz", "data/benchmarks/tables/nats_sss.npz",
+          "data/benchmarks/tables/synthetic_tss.npz"]
+REFERENCE_DIR = "data/benchmarks/references"
 FIXTURES = ["tests/benchmarks/fixtures/native_regression_2f265be.json"]
 
 
@@ -89,13 +97,27 @@ def config_entries():
     return out
 
 
+def reference_entries():
+    out = {}
+    for path in sorted(glob.glob(os.path.join(PROJECT_ROOT, REFERENCE_DIR, "*.json"))):
+        rel = os.path.relpath(path, PROJECT_ROOT)
+        with open(path) as f:
+            ref = json.load(f)
+        out[rel] = {"sha256": sha256_file(path), "table_sha256": ref["table_sha256"],
+                    "front_size": len(ref["rows"]), "hv_star": ref["hv_star"],
+                    "indicator_version": ref["indicator_version"]}
+    return out
+
+
 def build():
     return {
-        "manifest_version": 1,
+        "manifest_version": 2,
         "base_commit": BASE_COMMIT,
         "data_files": {rel: file_entry(rel) for rel in DATA_FILES},
         "extracted_dirs": {rel: dir_entry(rel) for rel in EXTRACTED_DIRS},
-        "tables": {rel: table_entry(rel) for rel in TABLES},
+        "tables": {rel: table_entry(rel) for rel in TABLES
+                   if os.path.isfile(os.path.join(PROJECT_ROOT, rel))},
+        "references": reference_entries(),
         "configs": config_entries(),
         "fixtures": {rel: file_entry(rel) for rel in FIXTURES},
         "code": code_state(),
@@ -112,11 +134,27 @@ def diff(a, b, path=""):
     return [] if a == b else [f"{path}: {a!r} -> {b!r}"]
 
 
+def check_one(saved, current):
+    """Failures: listed items changed or removed. Notes: additions, code, environment."""
+    failures, notes = [], []
+    for section in ("data_files", "extracted_dirs", "tables", "configs", "fixtures", "references"):
+        old, new = saved.get(section, {}), current.get(section, {})
+        for key in sorted(set(new) - set(old)):
+            if new[key].get("present", True):
+                notes.append(f"added since the manifest: {section}/{key}")
+        for key in sorted(old):
+            failures += diff(old[key], new.get(key, "<missing>"), f"{section}/{key}")
+    failures += diff(saved.get("base_commit"), current.get("base_commit"), "base_commit")
+    for section in ("code", "environment"):
+        notes += diff(saved.get(section), current.get(section), section)
+    return failures, notes
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("action", choices=["write", "check"])
     ap.add_argument("--out", default=DEFAULT)
-    ap.add_argument("--manifest", default=DEFAULT)
+    ap.add_argument("--manifest", default=None, help="default: every manifest in benchmark_configs/manifests")
     args = ap.parse_args()
     current = build()
     if args.action == "write":
@@ -127,19 +165,22 @@ def main():
             f.write("\n")
         print(f"wrote {args.out}")
         return
-    with open(os.path.join(PROJECT_ROOT, args.manifest)) as f:
-        saved = json.load(f)
-    failures, notes = [], []
-    for section in ("data_files", "extracted_dirs", "tables", "configs", "fixtures", "base_commit"):
-        failures += diff(saved.get(section), current.get(section), section)
-    for section in ("code", "environment"):
-        notes += diff(saved.get(section), current.get(section), section)
-    for n in notes:
-        print("note:", n)
-    for x in failures:
-        print("MISMATCH:", x)
-    print("manifest check:", "OK" if not failures else f"{len(failures)} mismatches")
-    sys.exit(1 if failures else 0)
+    paths = ([args.manifest] if args.manifest else
+             sorted(glob.glob(os.path.join(PROJECT_ROOT, MANIFEST_DIR, "*.json"))))
+    total = 0
+    for path in paths:
+        with open(os.path.join(PROJECT_ROOT, path)) as f:
+            saved = json.load(f)
+        failures, notes = check_one(saved, current)
+        name = os.path.relpath(os.path.join(PROJECT_ROOT, path), PROJECT_ROOT)
+        print(f"== {name}: {len(notes)} notes")
+        for n in notes:
+            print("  note:", n)
+        for x in failures:
+            print("  MISMATCH:", x)
+        print(f"   check:", "OK" if not failures else f"{len(failures)} mismatches")
+        total += len(failures)
+    sys.exit(1 if total else 0)
 
 
 if __name__ == "__main__":
