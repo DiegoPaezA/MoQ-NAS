@@ -49,6 +49,9 @@ REQUIRED = {
     ),
     "random_search": ("name", "algorithm", "population_size"),
 }
+# Optional keys and the value used when absent (the original behaviour), so
+# configurations written before the option existed keep their meaning and hash.
+OPTIONAL = {"nsga3": {"intercept_fallback": "legacy"}}
 
 REQUIRED_PROTOCOL = ("name", "space", "table", "objectives", "budget", "allow_test_in_search")
 
@@ -86,12 +89,17 @@ def validate_variant(variant: dict) -> None:
     if missing:
         raise ValueError(f"variant {variant['name']!r}: missing keys {missing} "
                          f"(every parameter must be explicit)")
-    unknown = sorted(set(variant) - set(REQUIRED[algo]) - {"description"})
+    unknown = sorted(set(variant) - set(REQUIRED[algo]) - set(OPTIONAL.get(algo, {})) - {"description"})
     if unknown:
         raise ValueError(f"variant {variant['name']!r}: unknown keys {unknown}")
     if algo == "random_search":
         return
     validate_archive_options(variant["archive_source"], variant["archive_identity"])
+    if algo == "nsga3":
+        from algorithms.ga.nsga3 import INTERCEPT_FALLBACKS
+        if option(variant, "intercept_fallback") not in INTERCEPT_FALLBACKS:
+            raise ValueError(f"intercept_fallback={variant['intercept_fallback']!r}; "
+                             f"expected one of {INTERCEPT_FALLBACKS}")
     if algo != "moqnas":
         return
     if variant["elite_mode"] not in ELITE_MODES:
@@ -108,6 +116,11 @@ def validate_variant(variant: dict) -> None:
             raise ValueError(f"quantum_update.{block} must define exactly start and end")
     if not isinstance(variant["pop_crossover_method"], list):
         raise ValueError("pop_crossover_method must be a list of operator names")
+
+
+def option(variant: dict, key: str):
+    """Value of an optional key, or its default."""
+    return variant.get(key, OPTIONAL[variant["algorithm"]][key])
 
 
 def population_size(variant: dict) -> int:
@@ -239,6 +252,8 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
         )
         engine.archive_source = variant["archive_source"]
         engine.archive_identity = variant["archive_identity"]
+        if algo == "nsga3":
+            engine.intercept_fallback = option(variant, "intercept_fallback")
         return engine
 
     # ---- MOQNAS ----
@@ -307,6 +322,7 @@ def effective_parameters(engine) -> dict:
         }
         if name == "NSGA3":
             eff["ref_divisions"] = engine.ref_divisions
+            eff["intercept_fallback"] = engine.intercept_fallback
         return eff
 
     qn, helper = engine.qpop_net, engine.qpop_net.moea_helper
@@ -376,6 +392,8 @@ def verify_effective(variant: dict, effective: dict, budget: int) -> list:
     if algo in ("nsga2", "nsga3"):
         for key in ("crossover_rate", "mutation_rate", "mutation_strategy", "elitism"):
             check(key, variant[key], effective[key])
+        if algo == "nsga3":
+            check("intercept_fallback", option(variant, "intercept_fallback"), effective["intercept_fallback"])
         return bad
 
     for key in ("num_quantum_ind", "repetition", "elite_mode", "k_elites", "pool_factor",

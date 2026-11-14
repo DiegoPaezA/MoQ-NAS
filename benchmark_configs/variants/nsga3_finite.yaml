@@ -1,0 +1,5 @@
+# NSGA-III baseline (ref_divisions null = automatic) with the normalization fallback also on
+# infinite intercepts. nsga3.yaml keeps the original policy ("legacy") used in stages 0 and 1.
+{name: nsga3_finite, algorithm: nsga3, population_size: 20, crossover_rate: 0.9, mutation_rate: 0.05,
+  mutation_strategy: standard, elitism: false, archive_source: evaluated, archive_identity: genotype,
+  ref_divisions: null, intercept_fallback: finite}

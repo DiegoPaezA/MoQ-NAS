@@ -5,6 +5,7 @@ from .nsga2 import NSGA2
 from algorithms.pareto import fast_nondominated_sort, simplex_lattice, to_minimization
 
 _EPS = 1e-12
+INTERCEPT_FALLBACKS = ("legacy", "finite")
 
 class NSGA3(NSGA2):
     """
@@ -14,7 +15,13 @@ class NSGA3(NSGA2):
     evolve loop, logging, etc.). Only overrides:
         - environmental_selection (Niching w/ reference directions)
         - generate_offspring (tournament on rank only; tie -> random)
+
+    ``intercept_fallback`` selects when the normalization falls back to the
+    population nadir: "legacy" (default, the original code) on singular,
+    NaN or non-positive intercepts; "finite" also on infinite intercepts
+    (a_j == 0), which "legacy" lets through and which zero that objective.
     """
+    intercept_fallback = "legacy"   # "legacy" | "finite"
 
     def __init__(self, eval_func, experiment_path, objectives, log_file, log_level, data_file,
                 use_cache=False, ref_divisions=None, maximize_first=True):
@@ -30,6 +37,9 @@ class NSGA3(NSGA2):
     def _checkpoint_config_block(self) -> dict:
         b = super()._checkpoint_config_block()
         b['ref_divisions'] = self.ref_divisions
+        # Only a non-default policy enters the identity block (older checkpoints stay resumable).
+        if self.intercept_fallback != "legacy":
+            b['intercept_fallback'] = self.intercept_fallback
         return b
 
     def _checkpoint_state(self) -> dict:
@@ -188,9 +198,16 @@ class NSGA3(NSGA2):
         except np.linalg.LinAlgError:
             pass
 
-        # Fallbacks if singular or bad intercepts (an a_j == 0 gives an infinite
-        # intercept, which would zero that objective in the normalized space)
-        if intercepts is None or not np.all(np.isfinite(intercepts)) or np.any(intercepts <= _EPS):
+        # Fallbacks if singular or bad intercepts. "finite" also catches an
+        # infinite intercept (a_j == 0), which would zero that objective.
+        if self.intercept_fallback not in INTERCEPT_FALLBACKS:
+            raise ValueError(f"intercept_fallback={self.intercept_fallback!r}; "
+                             f"expected one of {INTERCEPT_FALLBACKS}")
+        if self.intercept_fallback == "finite":
+            bad = intercepts is None or not np.all(np.isfinite(intercepts))
+        else:
+            bad = intercepts is None or np.any(np.isnan(intercepts))
+        if bad or np.any(intercepts <= _EPS):
             intercepts = np.max(Ft, axis=0)
         intercepts[intercepts < _EPS] = 1.0
 
