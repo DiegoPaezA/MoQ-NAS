@@ -129,7 +129,12 @@ def main():
     ap.add_argument("--protocols", nargs="+", default=["tss_c10_acc_edgegpu", "tss_c10_acc_params"])
     ap.add_argument("--report", default=None, help="JSON report path (default <out>/baseline_smoke.json)")
     args = ap.parse_args()
-    results = [check(pr, v, args.out) for pr in args.protocols for v in VARIANTS]
+    if args.protocols == ["all"]:      # every real-table protocol
+        import glob
+        args.protocols = sorted(os.path.basename(p)[:-5] for p in glob.glob(
+            os.path.join(PROJECT_ROOT, "benchmark_configs", "protocols", "*.yaml"))
+            if not os.path.basename(p).startswith("synthetic"))
+    results =[check(pr, v, args.out) for pr in args.protocols for v in VARIANTS]
     imported = [m for m in TRAINING_MODULES if m in sys.modules]
     report = {"results": results, "training_modules_imported": imported,
               "passed": not imported and all(not r["problems"] for r in results)}
