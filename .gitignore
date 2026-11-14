@@ -209,3 +209,6 @@ retrain_2026/
 
 # Documentación interna del proceso: solo local, no se publica
 /docs/
+
+# macOS
+.DS_Store
