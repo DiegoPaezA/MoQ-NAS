@@ -14,6 +14,7 @@ import numpy as np
 from pymoo.indicators.hv import Hypervolume
 from settings import CFG_OBJ_PATH
 from algorithms.pareto import dominates, fast_nondominated_sort, crowding_distance, compute_hypervolume_mixed
+from algorithms.pareto.archive import oldest_per_genotype, stack_evaluated, validate_archive_options
 from algorithms.checkpoint import save_checkpoint
 from .qnas2 import QNAS
 from .helpers.configs import MOEAConfig
@@ -29,6 +30,11 @@ class MOQNAS(QNAS):
     dominance ranking and crowding distance to maintain a diverse set of
     optimal trade-off solutions (the Pareto front).
     """
+
+    # External-archive options (see algorithms/pareto/archive.py). The defaults
+    # are the original behaviour; set them on the instance before evolve().
+    archive_source = "survivors"   # "survivors" | "evaluated"
+    archive_identity = "id"        # "id" | "genotype"
 
     def __init__(self, eval_func, experiment_path, objectives, log_file, log_level, data_file):
         """Initializes the MOQNAS algorithm.
@@ -49,6 +55,7 @@ class MOQNAS(QNAS):
         self.pop_size = None
         self.max_generations = None
         self.mo_crossover_strategy = "directional"  # Default crossover strategy
+        self._evaluated_buffer = []  # only used with archive_source="evaluated"
         self.unique_networks_path = os.path.join(self.experiment_path, "unique_networks.pkl")
         self.unique_networks_db = (
             load_pkl(self.unique_networks_path)
@@ -414,6 +421,9 @@ class MOQNAS(QNAS):
         Each child in new_pop has a chance (hyperparam_crossover_rate) to
         be crossed with a random parent from self.qpop_params.current_pop.
         """
+        if new_pop.shape[1] == 0:
+            # No continuous genes: nothing to cross and no random draws.
+            return new_pop
         old_pop = self.qpop_params.current_pop
         N_old = 0 if old_pop is None else old_pop.shape[0]
         if N_old == 0:
@@ -550,20 +560,31 @@ class MOQNAS(QNAS):
         This method relies on `self.classical_ids` containing the correct,
         persistent IDs for the individuals in the current population.
         """
-        # Use the persistent IDs managed by the `evolve` loop.
-        curr_ids = self.classical_ids
+        validate_archive_options(self.archive_source, self.archive_identity)
+        if self.archive_source == "evaluated":
+            # Candidates: every individual evaluated since the last archive
+            # update (generations 0 and 1 on the first call). Their fitness is
+            # the one already computed; nothing is evaluated again.
+            if not self._evaluated_buffer:
+                raise RuntimeError("archive_source='evaluated' but no evaluated batch was recorded.")
+            cand_nets, cand_fits, cand_params, curr_ids = stack_evaluated(self._evaluated_buffer)
+            self._evaluated_buffer = []
+        else:
+            # Use the persistent IDs managed by the `evolve` loop.
+            curr_ids = self.classical_ids
+            cand_nets, cand_fits, cand_params = self.classical_nets, self.fits, self.classical_params
 
         if self.pareto_global_population is None:
             # If the archive is empty, initialize it with the current population.
-            all_pop = self.classical_nets.copy()
-            all_fits = self.fits.copy()
-            all_params = self.classical_params.copy()
+            all_pop = cand_nets.copy()
+            all_fits = cand_fits.copy()
+            all_params = cand_params.copy()
             all_ids = curr_ids.copy()
         else:
             # Otherwise, combine the existing archive with the current population.
-            all_pop = np.vstack([self.pareto_global_population, self.classical_nets])
-            all_fits = np.vstack([self.pareto_global_fitnesses, self.fits])
-            all_params = np.vstack([self.pareto_global_params, self.classical_params])
+            all_pop = np.vstack([self.pareto_global_population, cand_nets])
+            all_fits = np.vstack([self.pareto_global_fitnesses, cand_fits])
+            all_params = np.vstack([self.pareto_global_params, cand_params])
             all_ids = self.pareto_global_ids + curr_ids
 
         unique_ids, unique_indices = np.unique(all_ids, return_index=True)
@@ -572,7 +593,15 @@ class MOQNAS(QNAS):
         unique_fits = all_fits[unique_indices]
         unique_params = all_params[unique_indices]
         unique_ids = list(unique_ids) # Convert back to a list
-        
+
+        if self.archive_identity == "genotype":
+            # Same genotype -> keep only the oldest member, with its original ID.
+            keep = oldest_per_genotype(unique_ids, unique_pop, unique_params)
+            unique_pop = unique_pop[keep]
+            unique_fits = unique_fits[keep]
+            unique_params = unique_params[keep]
+            unique_ids = [unique_ids[i] for i in keep]
+
         # 1) Perform a full non-dominated sort on the combined set.
         fronts = fast_nondominated_sort(unique_fits, self.objective_senses)
         
@@ -660,7 +689,24 @@ class MOQNAS(QNAS):
         save_checkpoint(self)
         self.current_gen += 1
 
+    def _record_evaluated(self, nets, fits, params, ids) -> None:
+        """Remember an evaluated batch for archive_source='evaluated' (no-op otherwise)."""
+        if self.archive_source == "evaluated":
+            self._evaluated_buffer.append(
+                (np.array(nets, copy=True), np.array(fits, copy=True),
+                 np.array(params, copy=True), list(ids)))
+
     # ---- Checkpoint hooks: extend QNAS state with the external archive ----
+
+    def _checkpoint_config_block(self) -> dict:
+        block = super()._checkpoint_config_block()
+        # Only non-default archive options enter the identity block, so
+        # checkpoints written before these options existed stay resumable.
+        if self.archive_source != "survivors":
+            block['archive_source'] = self.archive_source
+        if self.archive_identity != "id":
+            block['archive_identity'] = self.archive_identity
+        return block
 
     def _checkpoint_state(self) -> dict:
         s = super()._checkpoint_state()
@@ -743,6 +789,7 @@ class MOQNAS(QNAS):
 
             p0_ids = [f"0_{i}" for i in range(len(p0_nets))]
             self.classical_ids = p0_ids # Initialize a new attribute to hold current IDs
+            self._record_evaluated(p0_nets, f0, p0_params, p0_ids)
 
             self.fits = f0
             self.raw_fits = self.raw_fits.copy()
@@ -772,6 +819,7 @@ class MOQNAS(QNAS):
             self.classical_nets = children_nets
             child_fits = self.multiobjective_fitness()
             child_raw = self.raw_fits.copy()
+            self._record_evaluated(children_nets, child_fits, children_params, child_ids)
 
             # 2c) Combine parents + children
             combined_nets = np.vstack([p0_nets, children_nets])   # shape = (2*pop_size, net_dim)

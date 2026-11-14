@@ -1,0 +1,3 @@
+# NSGA-III baseline (ref_divisions null = automatic).
+{name: nsga3, algorithm: nsga3, population_size: 20, crossover_rate: 0.9, mutation_rate: 0.05, mutation_strategy: standard,
+  elitism: false, archive_source: evaluated, archive_identity: genotype, ref_divisions: null}

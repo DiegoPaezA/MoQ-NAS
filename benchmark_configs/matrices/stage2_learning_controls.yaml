@@ -1,0 +1,9 @@
+# Stage 2, block 1 (prepared, not run at scale): learning and crossover controls. One factor at a time;
+# archive fixed to evaluated/genotype. Seeds 1-10 for the pilot; the 30-seed campaign is a later decision.
+name: stage2_learning_controls
+protocols: [tss_c10_acc_edgegpu]
+variants: [moqnas_frozen_noxover, moqnas_globalk_noxover, moqnas_topk_orig_noxover, moqnas_topk_directed_noxover,
+  moqnas_frozen_xover, moqnas_topk_directed_xover]
+baselines: [random_search]
+seeds: 1-10
+neutral_objectives_also: [moqnas_globalk_noxover, moqnas_topk_orig_noxover, moqnas_topk_directed_noxover]

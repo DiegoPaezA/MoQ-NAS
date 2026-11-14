@@ -1,0 +1,404 @@
+"""Explicit experiment configuration for benchmark searches.
+
+A run is defined by a *protocol* (what is evaluated: table, space, objectives,
+budget) and a *variant* (which algorithm and with which parameters). Both are
+YAML files in which **every** parameter must be present: nothing is taken from
+a CLI default or from a default buried in the engine code.
+
+This module validates those files, builds the engine, reads back the
+parameters the engine will really use and reports the configured parameters
+that are inert in the requested configuration.
+"""
+import hashlib
+import json
+import os
+from collections import OrderedDict
+
+import numpy as np
+import yaml
+
+from algorithms.pareto.archive import validate_archive_options
+
+ELITE_MODES = ("single", "global_k", "bootstrap_k", "moead_topk", "old")
+CROSSOVER_STRATEGIES = ("directional", "random_elite")
+
+QUANTUM_UPDATE_KEYS = (
+    "quantum_rate_schedule", "max_update_schedule",
+    "static_quantum_rate", "static_max_update",
+    "quantum_rate_schedule_params", "max_update_schedule_params",
+    "max_prob_cap", "min_prob_factor",
+)
+
+REQUIRED = {
+    "moqnas": (
+        "name", "algorithm", "num_quantum_ind", "repetition", "update_quantum_gen",
+        "elite_mode", "k_elites", "pool_factor", "ema_beta", "rank_weighting",
+        "ref_dir_method", "moead_q_low", "moead_q_high", "topP_mult",
+        "en_pop_crossover", "mo_crossover_strategy", "pop_crossover_method",
+        "pop_crossover_rate", "crossover_frequency",
+        "initial_pmf", "freeze_pmf", "quantum_update",
+        "archive_source", "archive_identity",
+    ),
+    "nsga2": (
+        "name", "algorithm", "population_size", "crossover_rate", "mutation_rate",
+        "mutation_strategy", "elitism", "archive_source", "archive_identity",
+    ),
+    "nsga3": (
+        "name", "algorithm", "population_size", "crossover_rate", "mutation_rate",
+        "mutation_strategy", "elitism", "ref_divisions", "archive_source", "archive_identity",
+    ),
+    "random_search": ("name", "algorithm", "population_size"),
+}
+
+REQUIRED_PROTOCOL = ("name", "space", "table", "objectives", "budget", "allow_test_in_search")
+
+
+def load_yaml(path: str) -> dict:
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
+def config_hash(cfg: dict) -> str:
+    return hashlib.sha256(json.dumps(cfg, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+
+def validate_protocol(protocol: dict) -> None:
+    missing = [k for k in REQUIRED_PROTOCOL if k not in protocol]
+    if missing:
+        raise ValueError(f"protocol {protocol.get('name')!r}: missing keys {missing}")
+    for obj in protocol["objectives"]:
+        if set(obj) != {"name", "column"}:
+            raise ValueError(f"protocol objective must have exactly name and column: {obj}")
+    if int(protocol["budget"]) <= 0:
+        raise ValueError("protocol budget must be a positive number of evaluation requests")
+
+
+def validate_variant(variant: dict) -> None:
+    algo = variant.get("algorithm")
+    if algo not in REQUIRED:
+        raise ValueError(f"variant {variant.get('name')!r}: unknown algorithm {algo!r}; "
+                         f"expected one of {sorted(REQUIRED)}")
+    missing = [k for k in REQUIRED[algo] if k not in variant]
+    if missing:
+        raise ValueError(f"variant {variant['name']!r}: missing keys {missing} "
+                         f"(every parameter must be explicit)")
+    unknown = sorted(set(variant) - set(REQUIRED[algo]) - {"description"})
+    if unknown:
+        raise ValueError(f"variant {variant['name']!r}: unknown keys {unknown}")
+    if algo == "random_search":
+        return
+    validate_archive_options(variant["archive_source"], variant["archive_identity"])
+    if algo != "moqnas":
+        return
+    if variant["elite_mode"] not in ELITE_MODES:
+        raise ValueError(f"elite_mode={variant['elite_mode']!r}; expected one of {ELITE_MODES}")
+    if variant["mo_crossover_strategy"] not in CROSSOVER_STRATEGIES:
+        raise ValueError(f"mo_crossover_strategy={variant['mo_crossover_strategy']!r}; "
+                         f"expected one of {CROSSOVER_STRATEGIES}")
+    qu = variant["quantum_update"]
+    missing = [k for k in QUANTUM_UPDATE_KEYS if k not in qu]
+    if missing:
+        raise ValueError(f"variant {variant['name']!r}: quantum_update is missing {missing}")
+    for block in ("quantum_rate_schedule_params", "max_update_schedule_params"):
+        if set(qu[block]) != {"start", "end"}:
+            raise ValueError(f"quantum_update.{block} must define exactly start and end")
+    if not isinstance(variant["pop_crossover_method"], list):
+        raise ValueError("pop_crossover_method must be a list of operator names")
+
+
+def population_size(variant: dict) -> int:
+    if variant["algorithm"] == "moqnas":
+        return int(variant["num_quantum_ind"]) * int(variant["repetition"])
+    return int(variant["population_size"])
+
+
+def generations_for_budget(algorithm: str, budget: int, pop_size: int) -> int:
+    """Generation argument that makes an engine issue exactly ``budget`` requests.
+
+    MOQNAS evaluates generation 0 plus ``max_generations`` generations
+    ((G+1)*N requests); NSGA-II/III evaluate ``num_generations`` batches (G*N).
+    """
+    if budget % pop_size:
+        raise ValueError(f"budget {budget} is not a multiple of the population size {pop_size}")
+    batches = budget // pop_size
+    if algorithm == "moqnas":
+        if batches < 2:
+            raise ValueError("MOQNAS needs a budget of at least two batches")
+        return batches - 1
+    return batches
+
+
+def inert_parameters(variant: dict, num_objectives: int = 2) -> list:
+    """Configured parameters that cannot influence the search in this variant."""
+    out = []
+    if variant["algorithm"] != "moqnas":
+        return out
+    if not variant["en_pop_crossover"]:
+        out.append("en_pop_crossover=false: mo_crossover_strategy, pop_crossover_method, "
+                   "pop_crossover_rate and crossover_frequency are inert")
+    elif int(len_pop(variant) * float(variant["pop_crossover_rate"])) <= 0:
+        out.append("pop_crossover_rate too small for this population: no child is ever crossed")
+    if variant["elite_mode"] != "moead_topk":
+        out.append(f"elite_mode={variant['elite_mode']}: moead_q_low, moead_q_high and topP_mult "
+                   "are inert (they only act in moead_topk)")
+    out.append("moead_q_high is always inert: the upper quantile is computed but never "
+               "applied by the constraint mask")
+    if variant["elite_mode"] != "bootstrap_k":
+        out.append(f"elite_mode={variant['elite_mode']}: pool_factor is inert (bootstrap_k only)")
+    if variant["elite_mode"] != "global_k":
+        out.append(f"elite_mode={variant['elite_mode']}: ema_beta is inert (global_k only)")
+    if variant["elite_mode"] in ("moead_topk", "old"):
+        out.append(f"elite_mode={variant['elite_mode']}: rank_weighting is inert")
+    if variant["freeze_pmf"]:
+        out.append("freeze_pmf=true: update_quantum_gen, elite_mode, k_elites and the whole "
+                   "quantum_update block are inert (the PMF is never updated)")
+    qu = variant["quantum_update"]
+    if qu["quantum_rate_schedule"] == "static":
+        out.append("quantum_rate_schedule=static: quantum_rate_schedule_params are inert")
+    else:
+        out.append("quantum_rate_schedule=cosine: static_quantum_rate is inert")
+    if qu["max_update_schedule"] == "static":
+        out.append("max_update_schedule=static: max_update_schedule_params are inert")
+    else:
+        out.append("max_update_schedule=cosine: static_max_update is inert")
+    out.append("intensity_min/intensity_max do not control the update intensity: the engine "
+               "always passes its own U(0,1) draw (QNAS.random); they are not configurable here")
+    if variant["ref_dir_method"] and variant["elite_mode"] != "moead_topk" and not (
+            variant["en_pop_crossover"] and variant["mo_crossover_strategy"] == "directional"):
+        out.append("ref_dir_method is inert: neither the update nor the crossover uses directions")
+    return out
+
+
+def len_pop(variant: dict) -> int:
+    return population_size(variant)
+
+
+# --------------------------------------------------------------------------
+# Engine construction
+# --------------------------------------------------------------------------
+
+def _initial_probs(variant: dict, space) -> list:
+    pmf = variant["initial_pmf"]
+    if pmf == "uniform":
+        return []
+    if isinstance(pmf, dict):
+        if set(pmf) != set(space.alphabet):
+            raise ValueError(f"initial_pmf must give a probability for each of {space.alphabet}")
+        probs = [float(pmf[name]) for name in space.alphabet]
+    else:
+        probs = [float(p) for p in pmf]
+        if len(probs) != len(space.alphabet):
+            raise ValueError(f"initial_pmf needs {len(space.alphabet)} probabilities")
+    if abs(sum(probs) - 1.0) > 1e-9 or min(probs) <= 0:
+        raise ValueError("initial_pmf must be strictly positive and sum to 1")
+    return probs
+
+
+def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log_level: str = "NONE",
+                 objective_names=None):
+    """Instantiate and initialise the engine of a variant for a given budget.
+
+    ``evaluator`` is any ``eval_func``; ``objective_names`` defaults to its
+    ``objective_names`` attribute.
+    """
+    validate_variant(variant)
+    algo = variant["algorithm"]
+    pop = population_size(variant)
+    gens = generations_for_budget(algo, budget, pop)
+    os.makedirs(run_dir, exist_ok=True)
+    common = dict(
+        eval_func=evaluator, experiment_path=run_dir,
+        objectives=list(objective_names or evaluator.objective_names),
+        log_file=os.path.join(run_dir, "search.log"), log_level=log_level,
+        data_file=os.path.join(run_dir, "data_QNAS.pkl"),
+    )
+
+    if algo == "random_search":
+        from algorithms.ga.random_search import RandomSearch
+        return RandomSearch(evaluator, num_genes=space.num_genes, alphabet=space.alphabet,
+                            batch_size=pop, num_batches=gens)
+
+    if algo in ("nsga2", "nsga3"):
+        if algo == "nsga2":
+            from algorithms.ga.nsga2 import NSGA2
+            engine = NSGA2(**common)
+        else:
+            from algorithms.ga.nsga3 import NSGA3
+            engine = NSGA3(ref_divisions=variant["ref_divisions"], **common)
+        engine.initialize_ga(
+            population_size=pop, num_generations=gens, max_num_nodes=space.num_genes,
+            fn_list=list(space.alphabet), params_ranges={},      # no continuous genes
+            crossover_rate=float(variant["crossover_rate"]),
+            mutation_rate=float(variant["mutation_rate"]),
+            early_stopping=False, elitism=bool(variant["elitism"]), patience=10 ** 9,
+            mutation_strategy=variant["mutation_strategy"],
+        )
+        engine.archive_source = variant["archive_source"]
+        engine.archive_identity = variant["archive_identity"]
+        return engine
+
+    # ---- MOQNAS ----
+    from algorithms.qnas.moqnas import MOQNAS
+    freeze = bool(variant["freeze_pmf"])
+    engine = MOQNAS(**common)
+    engine.initialize_moqnas(
+        num_quantum_ind=int(variant["num_quantum_ind"]), repetition=int(variant["repetition"]),
+        max_generations=gens,
+        # A frozen PMF is obtained by scheduling the update beyond the horizon:
+        # the update code is never called, so no random draw is spent on it.
+        update_quantum_gen=(gens + 1) if freeze else int(variant["update_quantum_gen"]),
+        quantum_update_config=dict(variant["quantum_update"]),
+        params_ranges=OrderedDict(),             # empty continuous chromosome
+        fn_list=list(space.alphabet), initial_probs=_initial_probs(variant, space),
+        max_num_nodes=space.num_genes, reducing_fns_list=[],
+        crossover_rate=0.0,                      # continuous crossover: nothing to cross
+        en_pop_crossover=bool(variant["en_pop_crossover"]),
+        pop_crossover_method=list(variant["pop_crossover_method"]),
+        mo_crossover_strategy=variant["mo_crossover_strategy"],
+        pop_crossover_rate=float(variant["pop_crossover_rate"]),
+        crossover_frequency=int(variant["crossover_frequency"]),
+        elite_mode=variant["elite_mode"], k_elites=int(variant["k_elites"]),
+        pool_factor=int(variant["pool_factor"]), ema_beta=float(variant["ema_beta"]),
+        rank_weighting=bool(variant["rank_weighting"]),
+        ref_dir_method=variant["ref_dir_method"],
+        # Rules of the native sequential space: neutralised with sentinels so
+        # that sampling is the plain PMF (the benchmark has no NoOp chain,
+        # and 'pool' would match 'avg_pool_3x3' by substring).
+        terminal_op_name="__none__", pool_op_name="__none__", min_active_len=0,
+        truncate_after_noop=False, avoid_consecutive_pool=False,
+        enforce_noop_in_update=False, noop_max_prob=1.0, noop_ramp_cap=False,
+        early_stopping=False, patience=10 ** 9, penalize_number=0,
+        save_data_freq=1, replace_method="best",
+    )
+    helper = engine.qpop_net.moea_helper
+    for key in ("moead_q_low", "moead_q_high", "topP_mult"):
+        cast = int if key == "topP_mult" else float
+        setattr(helper, key, cast(variant[key]))
+        setattr(helper.config, key, cast(variant[key]))
+    engine.archive_source = variant["archive_source"]
+    engine.archive_identity = variant["archive_identity"]
+    return engine
+
+
+# --------------------------------------------------------------------------
+# Effective parameters (read back from the engine)
+# --------------------------------------------------------------------------
+
+def effective_parameters(engine) -> dict:
+    """Parameters the engine will really use, read from its own objects."""
+    name = type(engine).__name__
+    if name == "RandomSearch":
+        return {"algorithm": "random_search", "population_size": engine.batch_size,
+                "num_batches": engine.num_batches, "evaluation_budget": engine.batch_size * engine.num_batches}
+    if name in ("NSGA2", "NSGA3"):
+        eff = {
+            "algorithm": name.lower(), "population_size": int(engine.population_size),
+            "num_generations": int(engine.num_generations),
+            "evaluation_budget": int(engine.population_size) * int(engine.num_generations),
+            "crossover_rate": float(engine.crossover_rate), "mutation_rate": float(engine.mutation_rate),
+            "mutation_strategy": engine.mutation_strategy, "elitism": bool(engine.elitism),
+            "early_stopping": bool(engine.early_stopping),
+            "continuous_genes": int(engine.pop_params.shape[1]),
+            "archive_source": engine.archive_source, "archive_identity": engine.archive_identity,
+        }
+        if name == "NSGA3":
+            eff["ref_divisions"] = engine.ref_divisions
+        return eff
+
+    qn, helper = engine.qpop_net, engine.qpop_net.moea_helper
+    probs = qn.probabilities
+    return {
+        "algorithm": "moqnas",
+        "num_quantum_ind": int(qn.num_ind), "repetition": int(qn.repetition),
+        "population_size": int(engine.pop_size), "max_generations": int(engine.max_generations),
+        "evaluation_budget": int(engine.pop_size) * (int(engine.max_generations) + 1),
+        "update_quantum_gen": int(engine.update_quantum_gen),
+        "pmf_updates_scheduled": int(engine.max_generations) // int(engine.update_quantum_gen),
+        "elite_mode": qn.elite_mode,
+        "update_strategy": type(qn.update_strategy).__name__ if qn.update_strategy else None,
+        "k_elites": int(qn.k_elites), "pool_factor": int(qn.pool_factor),
+        "ema_beta": float(qn.ema_beta), "rank_weighting": bool(qn.rank_weighting),
+        "ref_dir_method": helper.config.ref_dir_method,
+        "reference_directions": np.asarray(helper._ref_dirs).round(6).tolist(),
+        "individual_to_direction": [int(i) for i in helper._ind_to_dir],
+        "moead_q_low": float(helper.moead_q_low), "moead_q_high": float(helper.moead_q_high),
+        "topP_mult": int(helper.topP_mult),
+        "en_pop_crossover": bool(engine.en_pop_crossover),
+        "mo_crossover_strategy": engine.mo_crossover_strategy,
+        "pop_crossover_method": list(engine.crossover_methods),
+        "pop_crossover_rate": float(engine.pop_crossover_rate),
+        "crossover_frequency": int(engine.crossover_frequency),
+        "children_crossed_per_event": int(int(engine.pop_size) * float(engine.pop_crossover_rate)),
+        "initial_pmf": np.asarray(probs[0, 0]).round(12).tolist(),
+        "initial_pmf_identical_for_all_genes": bool(np.all(probs == probs[0, 0])),
+        "quantum_update": {
+            "quantum_rate_schedule": qn.rate_schedule_type,
+            "max_update_schedule": qn.max_update_schedule_type,
+            "static_quantum_rate": float(qn.static_update_rate),
+            "static_max_update": float(qn.static_max_update),
+            "quantum_rate_schedule_params": {"start": float(qn.rate_sched_start), "end": float(qn.rate_sched_end)},
+            "max_update_schedule_params": {"start": float(qn.max_up_sched_start), "end": float(qn.max_up_sched_end)},
+            "max_prob_cap": float(qn.max_prob), "min_prob": float(qn.min_prob),
+            "schedule_total_updates": int(qn._U_total),
+            "max_update_base": float(qn._suggest_max_update()),
+        },
+        "rules": {
+            "no_op_id": qn.rules.no_op_id, "pool_ids": list(qn.rules.pool_ids),
+            "truncate_after_noop": qn.rules.truncate_after_noop,
+            "avoid_consecutive_pool": qn.rules.avoid_consecutive_pool,
+            "enforce_noop_in_update": qn.rules.enforce_noop_in_update,
+        },
+        "continuous_genes": int(engine.qpop_params.chromosome.num_genes),
+        "penalize_number": engine.penalize_number, "early_stopping": bool(engine.early_stopping),
+        "archive_source": engine.archive_source, "archive_identity": engine.archive_identity,
+    }
+
+
+def verify_effective(variant: dict, effective: dict, budget: int) -> list:
+    """Compare the configured variant with what the engine reports. Returns mismatches."""
+    bad = []
+
+    def check(key, expected, got):
+        if expected != got:
+            bad.append(f"{key}: configured {expected!r}, effective {got!r}")
+
+    check("evaluation_budget", int(budget), effective["evaluation_budget"])
+    algo = variant["algorithm"]
+    if algo == "random_search":
+        return bad
+    check("archive_source", variant["archive_source"], effective["archive_source"])
+    check("archive_identity", variant["archive_identity"], effective["archive_identity"])
+    check("continuous_genes", 0, effective["continuous_genes"])
+    if algo in ("nsga2", "nsga3"):
+        for key in ("crossover_rate", "mutation_rate", "mutation_strategy", "elitism"):
+            check(key, variant[key], effective[key])
+        return bad
+
+    for key in ("num_quantum_ind", "repetition", "elite_mode", "k_elites", "pool_factor",
+                "ema_beta", "rank_weighting", "ref_dir_method", "moead_q_low", "moead_q_high",
+                "topP_mult", "en_pop_crossover", "mo_crossover_strategy", "pop_crossover_method",
+                "pop_crossover_rate", "crossover_frequency"):
+        check(key, variant[key], effective[key])
+    if variant["freeze_pmf"]:
+        check("pmf_updates_scheduled (freeze_pmf)", 0, effective["pmf_updates_scheduled"])
+    else:
+        check("update_quantum_gen", variant["update_quantum_gen"], effective["update_quantum_gen"])
+    qu, eq = variant["quantum_update"], effective["quantum_update"]
+    for key in ("quantum_rate_schedule", "max_update_schedule", "static_quantum_rate",
+                "static_max_update", "quantum_rate_schedule_params",
+                "max_update_schedule_params", "max_prob_cap"):
+        check(f"quantum_update.{key}", qu[key], eq[key])
+    if variant["initial_pmf"] == "uniform":
+        pmf = effective["initial_pmf"]
+        check("initial_pmf uniform", True, bool(np.allclose(pmf, 1.0 / len(pmf))))
+    check("initial_pmf_identical_for_all_genes", True, effective["initial_pmf_identical_for_all_genes"])
+    rules = effective["rules"]
+    check("rules.no_op_id (must be inert)", None, rules["no_op_id"])
+    check("rules.pool_ids (must be inert)", [], rules["pool_ids"])
+    for key in ("truncate_after_noop", "avoid_consecutive_pool", "enforce_noop_in_update"):
+        check(f"rules.{key}", False, rules[key])
+    return bad

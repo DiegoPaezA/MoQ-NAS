@@ -1,0 +1,171 @@
+"""Diagnostics of one benchmark run, computed only from its saved artefacts.
+
+Inputs: ``run_meta.json``, ``eval_trace.npz``, ``pareto_history.pkl`` and, for
+MOQNAS, ``data_QNAS.pkl`` (PMF per generation). The exact front comes from
+the table, which the search never reads for that purpose.
+
+Front quality is measured on two sets, kept apart on purpose:
+- ``trace``: non-dominated set of every evaluated architecture (main indicator);
+- ``archive``: the algorithm's retained archive at the last generation.
+"""
+import json
+import os
+import pickle
+
+import numpy as np
+
+from .pareto_tools import hypervolume, igd_plus, nondominated_mask, to_min
+
+
+# ---------------------------------------------------------------- PMF ------
+
+def normalized_entropy(P: np.ndarray) -> float:
+    """Mean entropy of the per-gene PMFs, divided by log(F). P: (..., F)."""
+    P = np.clip(np.asarray(P, dtype=float), 1e-12, 1.0)
+    H = -(P * np.log(P)).sum(axis=-1)
+    return float(H.mean() / np.log(P.shape[-1]))
+
+
+def jsd(p: np.ndarray, q: np.ndarray) -> float:
+    p = np.clip(p, 1e-12, 1.0)
+    q = np.clip(q, 1e-12, 1.0)
+    m = 0.5 * (p + q)
+    kl = lambda a, b: float((a * np.log(a / b)).sum())   # noqa: E731
+    return 0.5 * kl(p, m) + 0.5 * kl(q, m)
+
+
+def mean_pairwise_jsd(P: np.ndarray) -> float:
+    """Mean over genes and pairs of quantum individuals of the JSD (nats). P: (Nq, L, F)."""
+    Nq, L, _ = P.shape
+    vals = [jsd(P[a, j], P[b, j]) for a in range(Nq) for b in range(a + 1, Nq) for j in range(L)]
+    return float(np.mean(vals)) if vals else 0.0
+
+
+def extreme_direction_gap(P: np.ndarray, ref_dirs, ind_to_dir) -> float:
+    """Mean total-variation distance between the PMFs of the two individuals
+    assigned to the extreme directions (one objective each). Bi-objective only."""
+    ref_dirs = np.asarray(ref_dirs, dtype=float)
+    if ref_dirs.shape[1] != 2:
+        return float("nan")
+    ext = [int(np.argmax(ref_dirs[:, 0])), int(np.argmax(ref_dirs[:, 1]))]
+    owners = [[i for i, d in enumerate(ind_to_dir) if d == e] for e in ext]
+    if not owners[0] or not owners[1]:
+        return float("nan")
+    a, b = P[owners[0][0]], P[owners[1][0]]
+    return float(0.5 * np.abs(a - b).sum(axis=-1).mean())
+
+
+# ------------------------------------------------------------ fronts -------
+
+def reference_front(table, objective_columns, senses):
+    """Exact front of the table (minimisation form), its ideal and nadir."""
+    F = to_min(np.column_stack([table.column(c) for c in objective_columns]), senses)
+    ok = np.all(np.isfinite(F), axis=1)
+    rows = np.flatnonzero(ok)[nondominated_mask(F[ok])]
+    front = F[rows]
+    return {"rows": rows, "front": front, "ideal": front.min(axis=0), "nadir": front.max(axis=0)}
+
+
+def _norm(F, ref):
+    span = np.where(ref["nadir"] > ref["ideal"], ref["nadir"] - ref["ideal"], 1.0)
+    return (F - ref["ideal"]) / span
+
+
+def front_quality(F_min: np.ndarray, rows, ref) -> dict:
+    """HV/HV*, IGD+ and exact-front recall of a set of evaluated solutions."""
+    if len(F_min) == 0:
+        return {"hv_ratio": 0.0, "igd_plus": float("inf"), "exact_front_found": 0, "nd_points": 0}
+    nd = nondominated_mask(F_min)
+    Fn = _norm(F_min[nd], ref)
+    R = _norm(ref["front"], ref)
+    point = np.full(F_min.shape[1], 1.1)
+    hv_star = hypervolume(R, point)
+    exact = set(int(r) for r in ref["rows"])
+    found = {int(r) for r in np.asarray(rows)[nd]} & exact
+    return {
+        "hv_ratio": hypervolume(Fn, point) / hv_star if hv_star > 0 else float("nan"),
+        "igd_plus": igd_plus(Fn, R),
+        "exact_front_found": len(found),
+        "exact_front_size": len(exact),
+        "nd_points": int(len(np.unique(F_min[nd], axis=0))),
+    }
+
+
+# ------------------------------------------------------------ one run ------
+
+def diagnose_run(run_dir: str, table, ref=None) -> dict:
+    with open(os.path.join(run_dir, "run_meta.json")) as f:
+        meta = json.load(f)
+    with np.load(os.path.join(run_dir, "eval_trace.npz")) as d:
+        trace = {k: d[k] for k in d.files}
+    senses = [str(s) for s in trace["objective_senses"]]
+    cols = [o["column"] for o in meta["protocol"]["objectives"]]
+    if ref is None:
+        ref = reference_front(table, cols, senses)
+    # neutral-objective runs: judge the evaluated architectures by their true values
+    true_F = to_min(np.column_stack([table.column(c)[trace["row"]] for c in cols]), senses)
+
+    rows = trace["row"]
+    out = {
+        "variant": meta["variant"]["name"] + ("__neutral" if meta.get("neutral_objectives") else ""),
+        "seed": meta["seed"],
+        "evaluations": int(len(rows)),
+        "unique_architectures": int(len(np.unique(rows))),
+        "repetition_rate": float(1 - len(np.unique(rows)) / max(1, len(rows))),
+    }
+    out.update({f"trace_{k}": v for k, v in front_quality(true_F, rows, ref).items()})
+
+    archive = meta.get("final_archive")
+    if archive:
+        ids = [f"{g}_{p}" for g, p in zip(trace["generation"], trace["position"])]
+        pos = {i: k for k, i in enumerate(ids)}
+        arows = np.array([rows[pos[i]] for i in archive["ids"]], dtype=int)
+        aF = true_F[[pos[i] for i in archive["ids"]]]
+        out.update({f"archive_{k}": v for k, v in front_quality(aF, arows, ref).items()})
+        out["archive_size"] = len(archive["ids"])
+        out["archive_unique_genotypes"] = int(len(np.unique(arows)))
+        out["archive_mean_generation_of_origin"] = float(np.mean([int(i.split("_")[0]) for i in archive["ids"]]))
+        nd_trace = set(int(r) for r in rows[nondominated_mask(true_F)])
+        out["archive_recall_of_trace_front"] = len(set(arows.tolist()) & nd_trace) / max(1, len(nd_trace))
+        out["archive_dominated_members"] = int((~nondominated_mask(np.vstack([true_F, aF]))[len(true_F):]).sum())
+
+    data_path = os.path.join(run_dir, "data_QNAS.pkl")
+    if os.path.exists(data_path):
+        with open(data_path, "rb") as f:
+            data = pickle.load(f)
+        P = np.asarray(data[max(data)]["net_probs"])
+        eff = meta["effective_parameters"]
+        out["pmf_entropy_final"] = normalized_entropy(P)
+        out["pmf_jsd_between_individuals"] = mean_pairwise_jsd(P)
+        out["pmf_extreme_direction_gap"] = extreme_direction_gap(
+            P, eff["reference_directions"], eff["individual_to_direction"])
+        out["pmf_entropy_by_generation"] = [normalized_entropy(np.asarray(data[g]["net_probs"])) for g in sorted(data)]
+    return out
+
+
+# ------------------------------------------------------------ statistics ---
+
+def a12(x, y) -> float:
+    """Vargha-Delaney A12: P(X > Y) + 0.5 P(X = Y)."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    gt = (x[:, None] > y[None, :]).mean()
+    eq = (x[:, None] == y[None, :]).mean()
+    return float(gt + 0.5 * eq)
+
+
+def bootstrap_ci_median_diff(x, y, n=5000, seed=0, alpha=0.05):
+    rng = np.random.default_rng(seed)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    d = [np.median(rng.choice(x, len(x))) - np.median(rng.choice(y, len(y))) for _ in range(n)]
+    return float(np.quantile(d, alpha / 2)), float(np.quantile(d, 1 - alpha / 2))
+
+
+def holm(pvalues):
+    p = np.asarray(pvalues, float)
+    order = np.argsort(p)
+    adj = np.empty_like(p)
+    running = 0.0
+    for k, i in enumerate(order):
+        running = max(running, (len(p) - k) * p[i])
+        adj[i] = min(1.0, running)
+    return adj

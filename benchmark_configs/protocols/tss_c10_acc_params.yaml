@@ -1,0 +1,12 @@
+# T-2a (control). Validation accuracy (cifar10-valid, x-valid, 200 epochs, mean of seeds) vs parameters.
+# report_columns are only read by the offline analysis, never by the search.
+name: tss_c10_acc_params
+source: own (exact_front); comparison with published protocols pending approval of the article list
+space: nats_tss
+table: data/benchmarks/tables/nats_tss.npz
+objectives:
+- {name: val_accuracy, column: cifar10_valid__hp200__x_valid_acc}
+- {name: params_m, column: cifar10_valid__params}
+report_columns: {test_accuracy: cifar10__hp200__ori_test_acc}
+budget: 2000
+allow_test_in_search: false

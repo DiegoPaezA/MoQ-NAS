@@ -7,6 +7,7 @@ from pymoo.indicators.hv import Hypervolume
 from .base_ga import GA
 from settings import CFG_OBJ_PATH
 from algorithms.checkpoint import save_checkpoint
+from algorithms.pareto.archive import oldest_per_genotype, stack_evaluated, validate_archive_options
 from algorithms.pareto import dominates, fast_nondominated_sort, crowding_distance, compute_hypervolume_mixed
 from utils.helpers import delete_old_dirs_v2, calculate_time, load_pkl, save_pkl
 
@@ -22,6 +23,11 @@ class NSGA2(GA):
         - Global Pareto front archive with crowding-based filtering.
         - History recording of all Pareto fronts per generation.
     """
+    # External-archive options (see algorithms/pareto/archive.py). The defaults
+    # are the original behaviour; set them on the instance before evolve().
+    archive_source = "survivors"   # "survivors" | "evaluated"
+    archive_identity = "id"        # "id" | "genotype"
+
     def __init__(self, eval_func, experiment_path, objectives, log_file, log_level, data_file, use_cache=False):
         """
         Initialize NSGA2 instance.
@@ -43,6 +49,7 @@ class NSGA2(GA):
                 "The legacy per-algorithm evaluation cache was removed; pass "
                 "--use_cache to enable the unified cache (core/eval_cache.py).")
         self.population_ids = None 
+        self._evaluated_buffer = []  # only used with archive_source="evaluated"
         self.pareto_global_population = None
         self.pareto_global_fitnesses = None
         self.pareto_global_ids = []
@@ -292,17 +299,28 @@ class NSGA2(GA):
         Returns:
             tuple: (all_pop, all_fit, all_ids, fronts) for history recording.
         """
-        curr_ids = self.population_ids
+        validate_archive_options(self.archive_source, self.archive_identity)
+        if self.archive_source == "evaluated":
+            # Candidates: every individual evaluated since the last archive
+            # update (generations 0 and 1 on the first call); nothing is
+            # evaluated again.
+            if not self._evaluated_buffer:
+                raise RuntimeError("archive_source='evaluated' but no evaluated batch was recorded.")
+            cand_pop, cand_fits, _, curr_ids = stack_evaluated(self._evaluated_buffer)
+            self._evaluated_buffer = []
+        else:
+            curr_ids = self.population_ids
+            cand_pop, cand_fits = self.population, self.fitnesses
         if self.pareto_global_population is None:
             # If the archive is empty, initialize it with the current population.
-            all_pop = self.population.copy() # In MOQNAS, self.classical_nets
-            all_fits = self.fitnesses.copy() # In MOQNAS, self.fits
+            all_pop = cand_pop.copy() # In MOQNAS, self.classical_nets
+            all_fits = cand_fits.copy() # In MOQNAS, self.fits
             all_params = self.classical_params.copy() if hasattr(self, 'classical_params') else None
             all_ids = curr_ids.copy()
         else:
             # Otherwise, combine the existing archive with the current population.
-            all_pop = np.vstack([self.pareto_global_population, self.population]) # or self.classical_nets
-            all_fits = np.vstack([self.pareto_global_fitnesses, self.fitnesses]) # or self.fits
+            all_pop = np.vstack([self.pareto_global_population, cand_pop]) # or self.classical_nets
+            all_fits = np.vstack([self.pareto_global_fitnesses, cand_fits]) # or self.fits
             all_ids = self.pareto_global_ids + curr_ids
             if hasattr(self, 'classical_params') and self.pareto_global_params is not None:
                 all_params = np.vstack([self.pareto_global_params, self.classical_params])
@@ -314,7 +332,15 @@ class NSGA2(GA):
         unique_fits = all_fits[unique_indices]
         unique_params = all_params[unique_indices] if all_params is not None else None
         unique_ids = list(unique_ids) # Convert back to a list
-        
+
+        if self.archive_identity == "genotype":
+            # Same genotype -> keep only the oldest member, with its original ID.
+            keep = oldest_per_genotype(unique_ids, unique_pop, unique_params)
+            unique_pop = unique_pop[keep]
+            unique_fits = unique_fits[keep]
+            unique_params = unique_params[keep] if unique_params is not None else None
+            unique_ids = [unique_ids[i] for i in keep]
+
         # 1) Perform a full non-dominated sort on the combined set.
         fronts = fast_nondominated_sort(unique_fits, self.objective_senses)
         
@@ -394,7 +420,23 @@ class NSGA2(GA):
         # 5. Advance the generation counter.
         self.current_gen += 1
 
+    def _record_evaluated(self, pop, fits, ids) -> None:
+        """Remember an evaluated batch for archive_source='evaluated' (no-op otherwise)."""
+        if self.archive_source == "evaluated":
+            self._evaluated_buffer.append(
+                (np.array(pop, copy=True), np.array(fits, copy=True), None, list(ids)))
+
     # ---- Checkpoint hooks: extend GA state with the external Pareto archive ----
+
+    def _checkpoint_config_block(self) -> dict:
+        block = super()._checkpoint_config_block()
+        # Only non-default archive options enter the identity block, so
+        # checkpoints written before these options existed stay resumable.
+        if self.archive_source != "survivors":
+            block['archive_source'] = self.archive_source
+        if self.archive_identity != "id":
+            block['archive_identity'] = self.archive_identity
+        return block
 
     def _checkpoint_state(self) -> dict:
         s = super()._checkpoint_state()
@@ -448,6 +490,7 @@ class NSGA2(GA):
 
             ids_old = [f"0_{i}" for i in range(len(pop_old))]
             self.population_ids = ids_old.copy()
+            self._record_evaluated(pop_old, fits_old, ids_old)
 
             self.best_so_far = np.max(fits_old[:, 0])
             self.last_best_so_far = self.best_so_far
@@ -457,6 +500,7 @@ class NSGA2(GA):
             fits_new = self.evaluate_population()
             pop_new = self.population.copy()
             ids_new = [f"{self.current_gen}_{i}" for i in range(len(pop_new))]
+            self._record_evaluated(pop_new, fits_new, ids_new)
             
             
             combined_pop = np.vstack([pop_old, self.population])

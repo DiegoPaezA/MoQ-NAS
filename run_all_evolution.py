@@ -80,6 +80,25 @@ def _bootstrap(logger, args) -> Tuple[object, object, str]:
     return config, eval_pop, phase
 
 
+def _apply_archive_options(engine, args, logger):
+    """Set the external-archive options on engines that have a Pareto archive.
+
+    The defaults (survivors / id) are the original behaviour.
+    """
+    source = args.get('archive_source') or 'survivors'
+    identity = args.get('archive_identity') or 'id'
+    if not hasattr(type(engine), 'archive_source'):
+        if (source, identity) != ('survivors', 'id'):
+            logger.warning("--archive_source/--archive_identity ignored: "
+                           f"{type(engine).__name__} has no external Pareto archive.")
+        return
+    if source == 'evaluated' and type(engine).__name__ == 'MOEAD':
+        raise ValueError("--archive_source evaluated is not implemented for MOEA/D.")
+    engine.archive_source = source
+    engine.archive_identity = identity
+    logger.info(f"External archive: source={source}, identity={identity}.")
+
+
 def _setup_checkpoint(engine, config, args, logger):
     """Inject checkpoint identity and, with --resume, restore the saved state.
 
@@ -232,6 +251,7 @@ def main(**args):
         # Special initializer for MO-QNAS
         engine.initialize_moqnas(**config.QNAS_spec)
 
+        _apply_archive_options(engine, args, logger)
         _setup_checkpoint(engine, config, args, logger)
 
         logger.info("Starting MO-QNAS evolution ...")
@@ -259,6 +279,7 @@ def main(**args):
 
     # Checkpoint/resume wiring for the GA family (after initialize_ga, before
     # evolve, so the restored state overrides the fresh initial population).
+    _apply_archive_options(engine, args, logger)
     _setup_checkpoint(engine, config, args, logger)
 
     # -------- Run evolution --------
@@ -366,6 +387,16 @@ if __name__ == '__main__':
     parser.add_argument('--no-enforce-noop-in-update', action='store_true', dest='enforce_noop_in_update',
                         help='Disable enforcing no-op rules during the quantum update.')
     
+    # External Pareto archive (moqnas / nsga2 / nsga3). Defaults = original behaviour.
+    parser.add_argument('--archive_source', type=str, default='survivors',
+                        choices=['survivors', 'evaluated'],
+                        help='What feeds the external archive: the survivors of the '
+                             'environmental selection (original) or every evaluated individual.')
+    parser.add_argument('--archive_identity', type=str, default='id',
+                        choices=['id', 'genotype'],
+                        help='Archive members are distinguished by ID (original) or by '
+                             'genotype (the oldest ID of each genotype is kept).')
+
     parser.add_argument('--multi_objective', action='store_true', default=False,
                         help='Enable multi-objective optimization (MO-QNAS).')
 

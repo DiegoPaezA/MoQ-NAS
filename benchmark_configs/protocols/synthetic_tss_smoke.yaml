@@ -1,0 +1,14 @@
+# SMOKE ONLY: synthetic table (benchmarks/synthetic.py). Regenerate with scripts/benchmarks/make_synthetic_table.py.
+name: synthetic_tss_smoke
+source: synthetic table for smoke runs and tests; never for results
+space: nats_tss
+table: data/benchmarks/tables/synthetic_tss.npz
+objectives:
+- name: val_accuracy
+  column: val_acc
+- name: inference_ms
+  column: latency_ms
+report_columns:
+  test_accuracy: test_acc
+budget: 200
+allow_test_in_search: false

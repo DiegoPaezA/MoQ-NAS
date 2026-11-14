@@ -127,6 +127,9 @@ class QPopulationParams(QPopulation):
         Update quantum intervals self.lower and self.upper using exemplars drawn
         from self.current_pop, robust to any current_pop row count.
         """
+        if self.chromosome.num_genes == 0:
+            # Empty continuous chromosome: nothing to update, no random draws.
+            return
         if self.current_pop is None or self.current_pop.size == 0:
             raise RuntimeError("update_quantum: self.current_pop must be set and non-empty before updating.")
 

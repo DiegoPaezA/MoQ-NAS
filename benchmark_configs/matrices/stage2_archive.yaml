@@ -1,0 +1,6 @@
+# Stage 2, block 2 (prepared, not run at scale): archive_source x archive_identity with everything else fixed.
+name: stage2_archive
+protocols: [tss_c10_acc_edgegpu]
+variants: [moqnas_topk_directed_xover, moqnas_topk_directed_xover__archive_survivors_id, moqnas_topk_directed_xover__archive_survivors_genotype,
+  moqnas_topk_directed_xover__archive_evaluated_id]
+seeds: 1-10

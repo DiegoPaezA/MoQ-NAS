@@ -1,0 +1,2 @@
+# Random Search baseline: uniform sampling in batches; non-dominated set taken from the trace.
+{name: random_search, algorithm: random_search, population_size: 20}
