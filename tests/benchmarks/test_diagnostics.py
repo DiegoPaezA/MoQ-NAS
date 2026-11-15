@@ -92,3 +92,56 @@ class RequestCheckpoints(unittest.TestCase):
             self.assertNotIn("hv_at_1000", d)        # beyond the budget: not reported
         finally:
             ws.cleanup()
+
+
+class Stage3Indicators(unittest.TestCase):
+    """Early HV-AUC, exact-front coverage per cut, quality against distinct
+    architectures and front recall by region: all functions of the trace prefix."""
+
+    def test_prefix_indicators(self):
+        from benchmarks import indicators as I
+        from benchmarks.diagnostics import diagnose_run
+        from tests.benchmarks._helpers import Workspace, load_trace
+        ws = Workspace(budget=500)
+        try:
+            meta = ws.run("moqnas_topk_orig_xover")
+            d = diagnose_run(ws.run_dir(meta), ws.table)
+            tr = load_trace(ws.run_dir(meta))
+            ref = reference_front(ws.table, ["val_acc", "latency_ms"], ["max", "min"])
+            order = np.lexsort((tr["position"], tr["generation"]))
+            rows = tr["row"][order]
+            F = to_min(np.column_stack([ws.table.column(c)[rows] for c in ("val_acc", "latency_ms")]),
+                       ["max", "min"])
+            self.assertAlmostEqual(d["hv_auc_250"], I.hv_auc(F[:250], ref, budget=250))
+            self.assertAlmostEqual(d["hv_auc_500"], d["trace_hv_auc"])        # whole budget: same definition
+            self.assertNotIn("hv_auc_1000", d)
+            self.assertEqual(d["front_at_250"], I.exact_front_found(rows[:250], F[:250], ref))
+            self.assertEqual(d["front_at_500"], d["trace_exact_front_found"])
+            seen, firsts = set(), []
+            for k, r in enumerate(rows):
+                if r not in seen:
+                    seen.add(r)
+                    firsts.append(k)
+            if len(firsts) >= 250:
+                self.assertAlmostEqual(d["hv_at_unique_250"], I.hv_ratio(F[firsts[:250]], ref))
+                self.assertEqual(d["requests_to_unique_250"], firsts[249] + 1)
+            self.assertEqual(len(d["anytime_unique"]), len(d["anytime_unique_hv_ratio"]))
+            self.assertEqual(sum(d["region_front_sizes"]), len(ref["rows"]))
+            self.assertEqual(sum(d["region_found"]), d["trace_exact_front_found"])
+        finally:
+            ws.cleanup()
+
+    def test_region_recall(self):
+        from benchmarks.diagnostics import region_directions, region_recall
+        self.assertEqual(len(region_directions(2)), 3)
+        self.assertEqual(len(region_directions(3)), 7)
+        self.assertEqual(len(region_directions(4)), 11)
+        full = region_recall(self.ref["rows"], self.ref)
+        self.assertEqual(full["region_recall_min"], 1.0)
+        self.assertEqual(full["regions_uncovered"], 0)
+        none = region_recall([], self.ref)
+        self.assertEqual(none["region_recall_mean"], 0.0)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ref = reference_front(synthetic_table(NATS_TSS), ["val_acc", "latency_ms"], ["max", "min"])

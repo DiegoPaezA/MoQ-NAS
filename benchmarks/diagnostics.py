@@ -21,6 +21,46 @@ from .pareto_tools import nondominated_mask, to_min
 # Fixed request counts at which the front of everything evaluated so far is
 # also measured (roadmap v1.1, stage 2): HV/HV* saturates near the end of B.
 CHECKPOINTS = (100, 250, 500, 1000, 2000)
+# Early HV-AUC (stage 3): HV-AUC of the first c requests, i.e. the mean of HV/HV*
+# after t_k = round(k c / 50) requests, k = 1..50 (same definition as the full
+# HV-AUC, ``indicators.anytime_hv``, on the prefix of length c).
+EARLY_AUC = (250, 500, 1000)
+# Quality against the number of *distinct* architectures evaluated (stage 3):
+# HV/HV* and IGD+ of the first u distinct architectures, in order of first evaluation.
+UNIQUE_CHECKPOINTS = (250, 500)
+
+
+def region_directions(M: int) -> np.ndarray:
+    """Fixed partition of the objective space used to describe where the found
+    front points lie, independent of any MoQ-NAS geometry: the M axes, the edge
+    midpoints and (M >= 3) the centroid."""
+    eye = np.eye(M)
+    dirs = [eye[m] for m in range(M)] + [(eye[a] + eye[b]) / 2 for a in range(M) for b in range(a + 1, M)]
+    if M >= 3:
+        dirs.append(np.full(M, 1.0 / M))
+    return np.array(dirs)
+
+
+def front_regions(ref) -> np.ndarray:
+    """Region of every exact-front point: largest cosine between its
+    maximisation-form normalised objectives g = 1 - (f - ideal)/(nadir - ideal)
+    and the region directions (ties: first region)."""
+    g = 1.0 - I.normalize(np.asarray(ref["front"], float), ref)
+    R = region_directions(ref["num_objectives"])
+    gn = g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-12)
+    Rn = R / np.linalg.norm(R, axis=1, keepdims=True)
+    return np.argmax(gn @ Rn.T, axis=1)
+
+
+def region_recall(found_rows, ref) -> dict:
+    reg = front_regions(ref)
+    n = np.bincount(reg, minlength=len(region_directions(ref["num_objectives"])))
+    hit = np.isin(np.asarray(ref["rows"]), np.asarray(list(found_rows), dtype=int))
+    k = np.bincount(reg[hit], minlength=len(n))
+    rec = np.array([k[r] / n[r] for r in range(len(n)) if n[r] > 0])
+    return {"region_front_sizes": n.tolist(), "region_found": k.tolist(),
+            "region_recall_min": float(rec.min()), "region_recall_mean": float(rec.mean()),
+            "regions_uncovered": int(np.sum((n > 0) & (k == 0)))}
 
 
 # ---------------------------------------------------------------- PMF ------
@@ -115,11 +155,28 @@ def diagnose_run(run_dir: str, table, ref=None) -> dict:
     out["anytime_requests"] = t.tolist()
     out["anytime_hv_ratio"] = curve.tolist()
     out["indicator_version"] = I.INDICATOR_VERSION
-    F_ord = true_F[order]
+    F_ord, rows_ord = true_F[order], rows[order]
     for c in CHECKPOINTS:
         if c <= len(F_ord):
             out[f"hv_at_{c}"] = I.hv_ratio(F_ord[:c], ref)
             out[f"igdp_at_{c}"] = I.igd_plus_to_front(F_ord[:c], ref)
+            out[f"front_at_{c}"] = I.exact_front_found(rows_ord[:c], F_ord[:c], ref)
+    for c in EARLY_AUC:
+        if c <= len(F_ord):
+            out[f"hv_auc_{c}"] = I.hv_auc(F_ord[:c], ref, budget=c)
+    _, first = np.unique(rows_ord, return_index=True)
+    first = np.sort(first)                         # request index of each distinct architecture
+    for u in UNIQUE_CHECKPOINTS:
+        if u <= len(first):
+            F_u = F_ord[first[:u]]
+            out[f"hv_at_unique_{u}"] = I.hv_ratio(F_u, ref)
+            out[f"igdp_at_unique_{u}"] = I.igd_plus_to_front(F_u, ref)
+            out[f"requests_to_unique_{u}"] = int(first[u - 1] + 1)
+    tu, cu = I.anytime_hv(F_ord[first], ref)
+    out["anytime_unique"] = tu.tolist()
+    out["anytime_unique_hv_ratio"] = cu.tolist()
+    if ref["num_objectives"] >= 2:
+        out.update(region_recall(rows, ref))
 
     archive = meta.get("final_archive")
     if archive:
@@ -146,6 +203,19 @@ def diagnose_run(run_dir: str, table, ref=None) -> dict:
         out["pmf_extreme_direction_gap"] = extreme_direction_gap(
             P, eff["reference_directions"], eff["individual_to_direction"])
         out["pmf_entropy_by_generation"] = [normalized_entropy(np.asarray(data[g]["net_probs"])) for g in sorted(data)]
+        gens = sorted(data)
+        out["pmf_generations_changed"] = int(sum(
+            not np.array_equal(np.asarray(data[a]["net_probs"]), np.asarray(data[b]["net_probs"]))
+            for a, b in zip(gens, gens[1:])))
+
+    log_path = os.path.join(run_dir, "direction_log.json")
+    if os.path.exists(log_path):
+        with open(log_path) as f:
+            summ = json.load(f)["summary"]
+        for k in ("elite_jaccard_mean", "elite_identical_pair_share", "masked_pool_share", "distinct_donor_share"):
+            if k in summ:
+                out[k] = summ[k]
+        out["direction_log_errors"] = len(summ.get("errors", []))
     return out
 
 
