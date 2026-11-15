@@ -221,6 +221,18 @@ class MOEADHelper:
         picks = [seg[0] for seg in splits if seg.size > 0]
         return np.array(picks[:K], dtype=int)
 
+    def elite_indices(self, g: np.ndarray, cons: dict, lam: np.ndarray, K: int) -> np.ndarray:
+        """Pool indices of the elites of direction ``lam`` (deterministic, no random draw).
+
+        Pool members that pass the quantile mask (all of them if fewer than K
+        pass) are scored by the weighted sum and K are taken by stratified top-P.
+        """
+        idx = np.where(self._mask_constraints(g, cons, hard=None))[0]
+        if idx.size < K:
+            idx = np.arange(g.shape[0])
+        s = self._score_weighted_sum(g[idx, :], lam)
+        return idx[self._select_topk_stratified(s, K=K)]
+
     def build_q_moead_topk_rows(self, pool_choices: np.ndarray, pool_objs: np.ndarray,
                                 rows: np.ndarray, cols: np.ndarray, F: int, K: int) -> np.ndarray:
         """Builds target distributions using the MOEA/D-TopK strategy.
@@ -250,15 +262,7 @@ class MOEADHelper:
         for r in range(K_sel):
             i = int(rows[r]); j = int(cols[r])
             lam = self._ref_dirs[self._ind_to_dir[i]]
-
-            mask = self._mask_constraints(g, cons, hard=None)
-            idx = np.where(mask)[0]
-            if idx.size < K:
-                idx = np.arange(E_pool)
-
-            s = self._score_weighted_sum(g[idx, :], lam)
-            pick_rel = self._select_topk_stratified(s, K=K)
-            pick = idx[pick_rel]
+            pick = self.elite_indices(g, cons, lam, K)
 
             ops = pool_choices[pick, j].astype(int)
             counts = np.bincount(ops, minlength=F).astype(float)
