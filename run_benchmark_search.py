@@ -75,7 +75,7 @@ def final_archive(engine):
 
 def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
             resume: bool = False, log_level: str = "NONE", allow_partial_table: bool = False,
-            neutral_objectives: bool = False) -> dict:
+            neutral_objectives: bool = False, direction_log: bool = False) -> dict:
     """Execute one (protocol, variant, seed) run and return its metadata."""
     from algorithms.checkpoint import checkpoint_path, load_checkpoint
     from benchmarks.evaluator import BenchmarkEvaluator
@@ -112,7 +112,7 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
         trace_path=trace_path)
 
     set_global_seeds(seed)
-    engine = V.build_engine(variant, space, evaluator, run_dir, budget, log_level=log_level)
+    engine = V.build_engine(variant, space, evaluator, run_dir, budget, log_level=log_level, seed=seed)
     effective = V.effective_parameters(engine)
     mismatches = V.verify_effective(variant, effective, budget)
     if mismatches:
@@ -152,6 +152,10 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
     elif resume:
         raise ValueError("random_search runs are not checkpointed; run them again instead of resuming")
     meta["resumed_from_generation"] = resumed_from
+    dlog = None
+    if direction_log and variant["algorithm"] == "moqnas":
+        from benchmarks.direction_log import DirectionLog
+        dlog = DirectionLog(engine, partial=resumed_from is not None)
 
     meta_path = os.path.join(run_dir, "run_meta.json")
     with open(meta_path, "w") as f:
@@ -161,6 +165,9 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
     engine.evolve()
     wall = time.time() - t0
     evaluator.save_trace(trace_path)
+    if dlog is not None:
+        dlog.save(run_dir)
+        meta["direction_log"] = dlog.summary()
 
     counters = evaluator.counters()
     counters["engine_total_eval"] = int(engine.total_eval)
@@ -190,6 +197,8 @@ def main():
                     help="accept a development table that does not cover the whole space")
     ap.add_argument("--neutral_objectives", action="store_true",
                     help="replace objective values by i.i.d. U(0,1) (neutral control for diagnostics)")
+    ap.add_argument("--direction_log", action="store_true",
+                    help="MOQNAS: record per-direction elites and crossover donors (direction_log.json)")
     ap.add_argument("--jobs", type=int, default=1, help="independent seeds run in parallel processes")
     args = ap.parse_args()
 
@@ -198,7 +207,7 @@ def main():
     seeds = parse_seeds(args.seeds)
     kwargs = dict(out_root=args.out, resume=args.resume, log_level=args.log_level,
                   allow_partial_table=args.allow_partial_table,
-                  neutral_objectives=args.neutral_objectives)
+                  neutral_objectives=args.neutral_objectives, direction_log=args.direction_log)
     if args.jobs > 1 and len(seeds) > 1:
         from concurrent.futures import ProcessPoolExecutor
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:

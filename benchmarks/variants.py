@@ -51,7 +51,9 @@ REQUIRED = {
 }
 # Optional keys and the value used when absent (the original behaviour), so
 # configurations written before the option existed keep their meaning and hash.
-OPTIONAL = {"nsga3": {"intercept_fallback": "legacy"}}
+OPTIONAL = {"nsga3": {"intercept_fallback": "legacy"},
+            # stage 3A.2: "engine" = the directions the engine builds (G0); see benchmarks.geometry
+            "moqnas": {"ref_dir_geometry": "engine", "ref_dir_rotation": "none"}}
 
 REQUIRED_PROTOCOL = ("name", "space", "table", "objectives", "budget", "allow_test_in_search")
 
@@ -104,6 +106,13 @@ def validate_variant(variant: dict) -> None:
         return
     if variant["elite_mode"] not in ELITE_MODES:
         raise ValueError(f"elite_mode={variant['elite_mode']!r}; expected one of {ELITE_MODES}")
+    from benchmarks.geometry import GEOMETRIES, ROTATIONS
+    if option(variant, "ref_dir_geometry") not in GEOMETRIES:
+        raise ValueError(f"ref_dir_geometry={variant['ref_dir_geometry']!r}; expected one of {GEOMETRIES}")
+    if option(variant, "ref_dir_rotation") not in ROTATIONS:
+        raise ValueError(f"ref_dir_rotation={variant['ref_dir_rotation']!r}; expected one of {ROTATIONS}")
+    if option(variant, "ref_dir_geometry") == "engine" and option(variant, "ref_dir_rotation") != "none":
+        raise ValueError("ref_dir_rotation only applies to ref_dir_geometry other than 'engine'")
     if variant["mo_crossover_strategy"] not in CROSSOVER_STRATEGIES:
         raise ValueError(f"mo_crossover_strategy={variant['mo_crossover_strategy']!r}; "
                          f"expected one of {CROSSOVER_STRATEGIES}")
@@ -182,7 +191,8 @@ def inert_parameters(variant: dict, num_objectives: int = 2) -> list:
                "always passes its own U(0,1) draw (QNAS.random); they are not configurable here")
     if variant["ref_dir_method"] and variant["elite_mode"] != "moead_topk" and not (
             variant["en_pop_crossover"] and variant["mo_crossover_strategy"] == "directional"):
-        out.append("ref_dir_method is inert: neither the update nor the crossover uses directions")
+        out.append("ref_dir_method and ref_dir_geometry are inert: neither the update nor the "
+                   "crossover uses directions")
     return out
 
 
@@ -212,11 +222,12 @@ def _initial_probs(variant: dict, space) -> list:
 
 
 def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log_level: str = "NONE",
-                 objective_names=None):
+                 objective_names=None, seed=None):
     """Instantiate and initialise the engine of a variant for a given budget.
 
     ``evaluator`` is any ``eval_func``; ``objective_names`` defaults to its
-    ``objective_names`` attribute.
+    ``objective_names`` attribute. ``seed`` is only needed by
+    ``ref_dir_rotation: seed``.
     """
     validate_variant(variant)
     algo = variant["algorithm"]
@@ -296,6 +307,8 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
         setattr(helper.config, key, cast(variant[key]))
     engine.archive_source = variant["archive_source"]
     engine.archive_identity = variant["archive_identity"]
+    from benchmarks.geometry import install
+    install(engine, option(variant, "ref_dir_geometry"), option(variant, "ref_dir_rotation"), seed)
     return engine
 
 
@@ -339,6 +352,9 @@ def effective_parameters(engine) -> dict:
         "k_elites": int(qn.k_elites), "pool_factor": int(qn.pool_factor),
         "ema_beta": float(qn.ema_beta), "rank_weighting": bool(qn.rank_weighting),
         "ref_dir_method": helper.config.ref_dir_method,
+        "ref_dir_geometry": getattr(engine, "ref_dir_geometry", "engine"),
+        "ref_dir_rotation": getattr(engine, "ref_dir_rotation", "none"),
+        "ref_dir_rotation_shift": int(getattr(engine, "ref_dir_rotation_shift", 0)),
         "reference_directions": np.asarray(helper._ref_dirs).round(6).tolist(),
         "individual_to_direction": [int(i) for i in helper._ind_to_dir],
         "moead_q_low": float(helper.moead_q_low), "moead_q_high": float(helper.moead_q_high),
@@ -401,6 +417,8 @@ def verify_effective(variant: dict, effective: dict, budget: int) -> list:
                 "topP_mult", "en_pop_crossover", "mo_crossover_strategy", "pop_crossover_method",
                 "pop_crossover_rate", "crossover_frequency"):
         check(key, variant[key], effective[key])
+    for key in ("ref_dir_geometry", "ref_dir_rotation"):
+        check(key, option(variant, key), effective[key])
     if variant["freeze_pmf"]:
         check("pmf_updates_scheduled (freeze_pmf)", 0, effective["pmf_updates_scheduled"])
     else:
