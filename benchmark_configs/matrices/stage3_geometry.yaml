@@ -1,0 +1,32 @@
+# Roadmap v1.1, stage 3A.2: geometry of the reference directions (exploratory, 10 seeds).
+# Fixed before execution. Everything not listed is identical to stage2_baseline.yaml: budget 2000
+# requests, Nq=5 / R=4 / N=20, indicator version 1, stored references, archive evaluated/genotype.
+# G0 runs and the baselines are reused from stage 2 (identical protocol); the G0 runs were re-executed
+# with --direction_log into runs/stage3/_g0_check only to verify bit-identity (60/60) and to record
+# the per-direction elites, not as new data.
+name: stage3_geometry
+protocols:
+  - tss_c10_acc_flops_edgegpu           # T-3, M=3
+  - tss_c10_acc_flops_edgegpu_pixel3    # T-4, M=4
+geometries:
+  G0: {ref_dir_geometry: engine}                                        # reused from stage 2
+  G1: {ref_dir_geometry: extremes_centroid, ref_dir_rotation: seed}
+  G2: {ref_dir_geometry: maximin_interior, ref_dir_rotation: seed}
+variants:                                # base variant -> G1 / G2 files
+  E4: [moqnas_frozen_xover, moqnas_frozen_xover_g1, moqnas_frozen_xover_g2]
+  E5: [moqnas_topk_orig_xover, moqnas_topk_orig_xover_g1, moqnas_topk_orig_xover_g2]
+  E6: [moqnas_topk_directed_xover, moqnas_topk_directed_xover_g1, moqnas_topk_directed_xover_g2]
+seeds: 1-10
+# Asymmetry control (M=3 only; the M=4 sets of G1/G2 are symmetric and are not rotated):
+# rotation r = (seed - 1) mod 3, i.e. r=0 for seeds 1,4,7,10; r=1 for 2,5,8; r=2 for 3,6,9.
+# Fixed in advance; no rotation is chosen a posteriori.
+neutral_control:                         # small check of the directed selection with crossover active
+  variants: [moqnas_topk_directed_xover, moqnas_topk_directed_xover_g1, moqnas_topk_directed_xover_g2]
+  seeds: 1-5
+reused_from_stage2: [moqnas_frozen_xover, moqnas_topk_orig_xover, moqnas_topk_directed_xover,
+                     nsga2, nsga3_finite, random_search]
+runner_flags: [--direction_log]
+new_runs: 150                            # 2 geometries x 3 variants x 2 protocols x 10 seeds + 3 x 2 x 5 neutral
+reserved:
+  seeds: 1001-1030
+  protocols: [tss_c100_*, tss_in16_*, sss_*]

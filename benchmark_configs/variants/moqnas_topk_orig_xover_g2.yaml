@@ -1,0 +1,36 @@
+# Stage 3A.2: moqnas_topk_orig_xover with reference-direction geometry G2 (maximin_interior); every other parameter is identical to moqnas_topk_orig_xover.
+# ref_dir_rotation: seed = cyclic shift of the objective columns by (seed - 1) mod M, applied only when it changes the set.
+name: moqnas_topk_orig_xover_g2
+algorithm: moqnas
+num_quantum_ind: 5
+repetition: 4
+update_quantum_gen: 1
+elite_mode: moead_topk
+k_elites: 5
+pool_factor: 3
+ema_beta: 0.7
+rank_weighting: true
+ref_dir_method: das-dennis
+moead_q_low: 0.3
+moead_q_high: 0.9
+topP_mult: 5
+en_pop_crossover: true
+mo_crossover_strategy: directional
+pop_crossover_method: [hux, one_point, two_point]
+pop_crossover_rate: 0.4
+crossover_frequency: 1
+initial_pmf: uniform
+freeze_pmf: false
+quantum_update:
+  quantum_rate_schedule: cosine
+  max_update_schedule: cosine
+  static_quantum_rate: 0.1
+  static_max_update: 0.05
+  quantum_rate_schedule_params: {start: 0.25, end: 0.1}
+  max_update_schedule_params: {start: 1.0, end: 0.8}
+  max_prob_cap: 0.9
+  min_prob_factor: 0.01
+archive_source: evaluated
+archive_identity: genotype
+ref_dir_geometry: maximin_interior
+ref_dir_rotation: seed
