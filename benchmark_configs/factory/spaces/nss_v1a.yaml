@@ -1,0 +1,21 @@
+# NSS-v1a, frozen at Gate N1 (2026-11-16). Specification: docs/benchmark_factory/nss_v1_spec.md §3.
+# The code (benchmark_factory/search_space/nss_v1a.py) is the implementation; tests/factory checks that it matches
+# this file. Changing anything here is a new space version, never an edit.
+version: NSS-v1a
+stages: 3
+slots_per_stage: 4
+base_widths: [32, 64, 128]
+alphabet: [skip, conv3_n, conv3_w, conv5_n, conv5_w, dwsep3_n, dwsep3_w, mbconv3_n, mbconv3_w, res3_n, res3_w, seconv3_n, seconv3_w]
+blocks:
+  conv3: ConvBlock(kernel=3)
+  conv5: ConvBlock(kernel=5)
+  dwsep3: DWConvBlock(kernel=3)
+  mbconv3: MBConv(kernel=3, expand_ratio=6, reduction_ratio=16)
+  res3: ResidualV1(kernel=3)
+  seconv3: SEConvBlock(kernel=3, reduction_ratio=16)
+stem: ConvBlock(kernel=3, filters=32)
+transition: ConvBlock(kernel=3, strides=2, filters=next base width)
+head: AdaptiveAvgPool2d(1) + Linear
+canonical_form: skips removed inside each stage, order kept; arch_id = sha256("NSS-v1a" + canonical JSON)[:16]
+flops_convention: core measure_flops (Conv/Linear, groups-aware, 2 per MAC), batch 1; additive table v1
+catalog_generator: depth_stratified_v1 (125 strata (d1, d2, d3), equal quota)

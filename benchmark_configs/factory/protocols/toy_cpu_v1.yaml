@@ -1,0 +1,19 @@
+# Test-only protocol for CPU tests and the N2.4 dry-run on synthetic data. Not a fidelity of the benchmark:
+# labeling campaigns refuse it (status test_only).
+name: toy_cpu
+version: 1
+status: test_only
+fidelity_id: F1
+optimizer: AdamW
+learning_rate: 0.001
+weight_decay: 0.0001
+lr_scheduler: cosine
+batch_size: 32
+eval_batch_size: 64
+epochs: 3
+eval_window: 2
+aggregation: max
+precision: fp32
+grad_clip_norm: 1.0
+augmentation: none
+max_wall_s: 600

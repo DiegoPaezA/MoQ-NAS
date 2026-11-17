@@ -1,0 +1,23 @@
+# DRAFT, not frozen (dataset_protocols.md §2). Template for the N3 pilot: epochs, learning rate, batch and the
+# precision (decision F-1) are calibrated in N3 and frozen afterwards as a new file. Labeling campaigns refuse
+# draft protocols.
+name: f1_cifar10
+version: 1
+status: draft
+fidelity_id: F1
+optimizer: SGD
+learning_rate: 0.05
+weight_decay: 0.0005
+momentum: 0.9
+nesterov: true
+lr_scheduler: cosine
+batch_size: 256
+eval_batch_size: 512
+epochs: 15
+eval_window: 3
+aggregation: max
+precision: bf16
+grad_clip_norm: null
+augmentation: standard_crop_flip
+max_wall_s: 7200
+notes: subset 10000 of the 45k train pool (stratified, split_seed 2025) and full 5k validation; to be confirmed in N3
