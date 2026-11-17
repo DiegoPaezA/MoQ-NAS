@@ -1,0 +1,17 @@
+# Stage A competitor run through scripts/benchmarks/elo_lab_adapter.py (external code, not built by benchmarks.variants).
+# Published configuration of the authors' main.py; nothing tuned. Fidelity: docs/stages/stageA_lomonas_fidelity.md (A-V4).
+name: lomonas
+algorithm: external_lomonas
+description: >-
+  LOMONAS (Phan & Luong, GECCO 2023; title/DOI not verified), original code ELO-Lab/LOMONAS
+  commit d59b2a809a555222566470cb12144073c4c62882, class algorithms.MOLS.LOMONAS, via adapter.
+repository: https://github.com/ELO-Lab/LOMONAS
+commit: d59b2a809a555222566470cb12144073c4c62882
+environment: conda elo_lab (Python 3.9, pymoo 0.6.0)
+NF: 3
+check_all_neighbors: 0
+neighborhood_check_on_all_sols: 0
+alpha_knee_degrees: 210            # hard-coded in seeking()
+error_rounding_decimals: 4         # original evaluation interface
+isomorphism_cache: false           # Stage A identity: every genotype gets its own table value
+max_eval_horizon: request_cap      # 2000, as every arm

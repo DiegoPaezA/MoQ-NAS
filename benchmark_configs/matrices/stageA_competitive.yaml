@@ -1,0 +1,56 @@
+# Stage A (competitive phase, roadmap v1.3 §4bis): competitive reference on validation error vs FLOPs.
+# FROZEN 2026-11-16 (Gate A approved by the author: protocols, LOMONAS adapters, A-V4, 20 seeds).
+# Record: docs/stages/stageA_competitive_matrix.md. Do not edit after the first run; changes need a new matrix file.
+# The MoQ-NAS search mechanism is not modified: every MoQ-NAS arm is an existing variant, defaults untouched.
+name: stageA_competitive
+status: frozen
+frozen: 2026-11-16
+instances:                                          # never mixed in one comparison
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000,   reference: tss_c10_err_flops,   role: primary}
+  P-EF12:  {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: secondary}
+seeds: 1-20                                         # exploratory, paired by seed across arms and instances
+reserved_seeds: 1001-1030                           # confirmation (Stage F); must not intersect `seeds`
+
+# Ten arms = 6 algorithms + 1 control + MoQ-NAS ablations + 1 sensitivity (NOT ten independent algorithms)
+arms:
+  E6:          {variant: moqnas_topk_directed_xover,   algorithm: MoQ-NAS,     role: method (full)}
+  E3:          {variant: moqnas_topk_directed_noxover, algorithm: MoQ-NAS,     role: ablation (learning, no crossover)}
+  E0:          {variant: moqnas_frozen_noxover,        algorithm: MoQ-NAS,     role: control (frozen PMF, no crossover)}
+  N2D:         {variant: nsga2_dedup,                  algorithm: NSGA-II,     role: competitor}
+  N3D:         {variant: nsga3_finite_dedup,           algorithm: NSGA-III,    role: competitor (main baseline)}
+  MOEAD:       {variant: moead_n20_t4_norm_dedup,      algorithm: MOEA/D,      role: competitor (primary configuration)}
+  MOEAD-S:     {variant: moead_n100_t20_norm_dedup,    algorithm: MOEA/D,      role: sensitivity (paper N and T)}
+  RS:          {variant: random_search,                algorithm: Random Search, role: control (floor)}
+  LOMONAS:     {variant: lomonas,     algorithm: LOMONAS,     role: competitor (published), source: adapter (external code)}
+  IMS-LOMONAS: {variant: ims_lomonas, algorithm: IMS-LOMONAS, role: competitor (published), source: adapter (external code)}
+execution_blocks:
+  block_1: [E6, E3, E0, N2D, N3D, MOEAD, MOEAD-S, RS]       # authorised 2026-11-16
+  block_2: [LOMONAS, IMS-LOMONAS]                            # after their adapters pass A-V4 / A-V4i
+
+# Budget (docs/stages/stageA_competitive_matrix.md §3)
+budget:
+  currency: distinct                 # B_dist: the budget is U = 1000 distinct architectures
+  distinct_budget: 1000
+  request_cap: 2000                  # safety cap on requests (repeats included); also the engines' horizon
+  cuts_distinct: [100, 250, 500, 1000]
+  cut_rule: >-
+    every indicator at U uses exactly the first U distinct architectures of the trace (benchmarks.budget.first_distinct);
+    architectures evaluated after the U-th distinct one (last batch overshoot) are recorded but never scored.
+  unreached_rule: >-
+    a run that stops at the request cap before U distinct architectures is "not reached" at U; a cell reports k/20;
+    a contrast at U is computed only when both arms reach U in 20/20 seeds; nothing is imputed.
+  b_sol_report: [100, 250, 500, 1000, 2000]   # complementary, request prefixes of the same traces, never primary
+
+metrics: [igd_plus, hv_ratio, front_found, front_coverage, hv_auc_250, region_igd_plus, region_recall,
+          best_val_error, min_flops_within_delta, spacing_of_found_front, requests_to_U, duplicate_fraction,
+          optimizer_cpu_time]
+reference_points: exact-front ideal/nadir of the reference protocol (offline only, never in the search)
+
+contrast_families:                   # Mann-Whitney two-sided, Vargha-Delaney A12, bootstrap CI of median diff; Holm within family
+  i_main:               {a: E6,  b: [N3D, N2D, MOEAD, RS, LOMONAS, IMS-LOMONAS]}
+  ii_learning:          {a: E3,  b: [RS, E0]}
+  iii_crossover:        {a: E6,  b: [E3]}
+  iv_moead_sensitivity: [[E6, MOEAD-S], [MOEAD-S, MOEAD]]   # reported separately; one algorithm
+  paired_check:         Wilcoxon signed-rank by seed for i_main (same seed list), reported as robustness
+contrast_cuts: [100, 250, 1000]
+contrast_metrics: [igd_plus, hv_ratio]

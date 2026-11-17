@@ -1,0 +1,19 @@
+# Stage A competitor run through scripts/benchmarks/elo_lab_adapter.py (external code, not built by benchmarks.variants).
+# Configuration of the authors' README command (GECCO problems); nothing tuned. Fidelity: A-V4.
+name: ims_lomonas
+algorithm: external_ims_lomonas
+description: >-
+  IMS-LOMONAS (Phan & Luong, Swarm and Evolutionary Computation 2024; volume/DOI not verified), original code
+  ELO-Lab/IMS-LOMONAS commit 653fad03c98c5fa4778fe1e73777e7519b764a87, class algorithms.IMS_LOMONAS, via adapter.
+repository: https://github.com/ELO-Lab/IMS-LOMONAS
+commit: 653fad03c98c5fa4778fe1e73777e7519b764a87
+environment: conda elo_lab (Python 3.9, pymoo 0.6.0, evoxbench 1.0.5 search-space class only)
+base: 2
+nF: 3
+alpha: 210
+check_limited_neighbors: true
+neighborhood_check_on_potential_sols: true
+selection_method: cdistance
+perform_termination: false         # README command does not pass the flag; CLI default False
+limit_Q_size: true                 # hard-coded for the IMS processors
+max_eval_horizon: request_cap      # 2000, as every arm

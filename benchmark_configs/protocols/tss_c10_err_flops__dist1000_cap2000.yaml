@@ -1,0 +1,14 @@
+# Stage A, B_dist version of tss_c10_err_flops.yaml (FROZEN 2026-11-16, Gate A): at most 1000 distinct architectures; repeated requests are served by the
+# cache and free; request cap and engine horizon = 2000. Checkpoints U = 100, 250, 500, 1000.
+name: tss_c10_err_flops__dist1000_cap2000
+source: own (exact_front); same objective pair as LaMOO (accuracy + #FLOPs, NB201 C-10); accuracy fidelity not stated there
+space: nats_tss
+table: data/benchmarks/tables/nats_tss.npz
+objectives:
+- {name: val_accuracy, column: cifar10_valid__hp200__x_valid_acc}
+- {name: flops_m, column: cifar10_valid__flops}
+report_columns: {test_accuracy: cifar10__hp200__ori_test_acc}
+budget: 2000
+allow_test_in_search: false
+budget_currency: distinct
+distinct_budget: 1000

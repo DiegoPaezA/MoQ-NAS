@@ -1,0 +1,16 @@
+# Stage A, protocol P-EF200 (primary, FROZEN 2026-11-16, Gate A). Bi-objective error-FLOPs on NATS-Bench TSS / NAS-Bench-201, CIFAR-10.
+# min [100 - Acc_val(x), FLOPs(x)]. The engine maximises val_accuracy, a monotone transform of the error, so dominance, the exact front
+# and the normalised indicators are identical; reports print error = 100 - accuracy.
+# Acc_val: cifar10-valid split (train 25k / valid 25k), x-valid accuracy after the 200-epoch schedule, mean of the available seeds (2-3).
+# FLOPs: cifar10-valid FLOPs in MFLOPs at 32x32 input (identical to the cifar10 column; 31 distinct values in TSS).
+# Independent of T-2a/T-2b/T-3/T-4; it does not change their definitions or results. report_columns are offline-only.
+name: tss_c10_err_flops
+source: own (exact_front); same objective pair as LaMOO (accuracy + #FLOPs, NB201 C-10); accuracy fidelity not stated there
+space: nats_tss
+table: data/benchmarks/tables/nats_tss.npz
+objectives:
+- {name: val_accuracy, column: cifar10_valid__hp200__x_valid_acc}
+- {name: flops_m, column: cifar10_valid__flops}
+report_columns: {test_accuracy: cifar10__hp200__ori_test_acc}
+budget: 2000
+allow_test_in_search: false

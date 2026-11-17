@@ -1,0 +1,13 @@
+# Stage A, protocol P-EF12 (secondary, FROZEN 2026-11-16, Gate A). As tss_c10_err_flops.yaml but with the low-fidelity validation accuracy of the 12-epoch
+# schedule (cifar10-valid, x-valid, hp12, mean of 2 seeds), the search signal of the NSGA-II / LOMONAS lineage (val_err_12).
+# Equivalence with val_err_12 of the LOMONAS databases is NOT yet verified (Stage A task A-V3).
+name: tss_c10_err12_flops
+source: own (exact_front); search fidelity of the LOMONAS / MTF-PDNS line (val_err_12), with FLOPs instead of params
+space: nats_tss
+table: data/benchmarks/tables/nats_tss.npz
+objectives:
+- {name: val_accuracy, column: cifar10_valid__hp12__x_valid_acc}
+- {name: flops_m, column: cifar10_valid__flops}
+report_columns: {test_accuracy: cifar10__hp200__ori_test_acc, val_accuracy_hp200: cifar10_valid__hp200__x_valid_acc}
+budget: 2000
+allow_test_in_search: false
