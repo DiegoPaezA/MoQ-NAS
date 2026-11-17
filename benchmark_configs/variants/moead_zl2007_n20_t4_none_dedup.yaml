@@ -1,0 +1,16 @@
+name: moead_zl2007_n20_t4_none_dedup
+description: >-
+  As moead_zl2007_n20_t4_norm_dedup without objective normalization (the paper's basic MOEA/D, sec. III). Ablation of the normalization on raw objective scales.
+algorithm: moead_zl2007
+population_size: 20
+weight_divisions: 19
+neighbourhood_size: 4
+scalarization: tchebycheff
+normalization: none
+replacement: leq
+crossover_rate: 1.0
+mutation_rate: 0.16666666666666666
+archive_source: evaluated
+archive_identity: genotype
+eliminate_duplicates: true
+duplicate_retry_limit: 50

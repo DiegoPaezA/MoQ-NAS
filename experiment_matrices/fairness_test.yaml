@@ -34,5 +34,8 @@ experiments:
   - {algo: nsga2,  config: experiment_configs/fairness/config0_3.yaml, name: nsga2}
   - {algo: nsga3,  config: experiment_configs/fairness/config0_3.yaml, name: nsga3,
     overrides: {ref_divisions: 6}}
+    # MOEA/D = Zhang & Li 2007 (docs/stages/moead_implementation_audit.md); population_size must be a
+    # simplex-lattice size for the number of objectives, and moead_T <= population_size.
   - {algo: moead,  config: experiment_configs/fairness/config0_3.yaml, name: moead,
-    overrides: {ref_divisions: 6, moead_T: 10, moead_scalar: tchebycheff, moead_pneighbor: 0.9}}
+    # 3 objectives: N must be a lattice size (21 = H 5); 21 x 114 = 2394 ~ 24 x 100 evaluations
+    overrides: {population_size: 21, num_generations: 114, moead_T: 10, moead_scalar: tchebycheff}}

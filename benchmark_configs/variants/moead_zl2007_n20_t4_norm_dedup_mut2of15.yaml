@@ -1,0 +1,18 @@
+name: moead_zl2007_n20_t4_norm_dedup_mut2of15
+description: >-
+  Cross-check only (not a competitor): the reference module with the mutation made
+  distributionally identical to moead.py's mutation_strategy standard at rate 1/6
+  (a gene changes with probability 1/6 * 4/5 = 2/15, to one of the 4 other symbols uniformly).
+algorithm: moead_zl2007
+population_size: 20
+weight_divisions: 19
+neighbourhood_size: 4
+scalarization: tchebycheff
+normalization: population
+replacement: leq
+crossover_rate: 1.0
+mutation_rate: 0.13333333333333333
+archive_source: evaluated
+archive_identity: genotype
+eliminate_duplicates: true
+duplicate_retry_limit: 50

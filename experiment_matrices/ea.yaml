@@ -29,4 +29,4 @@ experiments:
   # - {algo: nsga3, config: experiment_configs/cifar/config0.yaml, name: exp4,
   #    overrides: {ref_divisions: 12}}
   # - {algo: moead, config: experiment_configs/cifar/config0.yaml, name: exp4,
-  #    overrides: {ref_divisions: 12, moead_T: 20, moead_scalar: tchebycheff, moead_pneighbor: 0.9}}
+  #    overrides: {moead_T: 20, moead_scalar: tchebycheff}}

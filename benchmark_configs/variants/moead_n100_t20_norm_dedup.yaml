@@ -1,0 +1,18 @@
+name: moead_n100_t20_norm_dedup
+description: >-
+  As moead_n20_t4_norm_dedup with the paper's literal N = 100 and T = 20 (2-objective setting, sec. V-E).
+algorithm: moead
+population_size: 100
+weight_divisions: 99
+neighbourhood_size: 20
+scalarization: tchebycheff
+normalization: population
+replacement: leq
+evaluation: steady
+crossover_rate: 1.0
+mutation_rate: 0.16666666666666666
+mutation_strategy: standard
+archive_source: evaluated
+archive_identity: genotype
+eliminate_duplicates: true
+duplicate_retry_limit: 50

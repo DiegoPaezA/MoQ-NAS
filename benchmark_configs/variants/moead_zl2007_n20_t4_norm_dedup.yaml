@@ -1,0 +1,16 @@
+name: moead_zl2007_n20_t4_norm_dedup
+description: >-
+  MOEA/D (Zhang & Li 2007, Tchebycheff, Step 2.4 with <=) with the paper's normalization (sec. V-G, Eq. 9) and duplicate elimination as in nsga3_finite_dedup. N = 20 as the NSGA baselines; T/N = 0.2 as the paper's 2-objective setting (T = 20, N = 100). Crossover 1.0 and mutation 1/n (n = 6 genes) as in the paper. Audit candidate, not yet in any matrix.
+algorithm: moead_zl2007
+population_size: 20
+weight_divisions: 19
+neighbourhood_size: 4
+scalarization: tchebycheff
+normalization: population
+replacement: leq
+crossover_rate: 1.0
+mutation_rate: 0.16666666666666666
+archive_source: evaluated
+archive_identity: genotype
+eliminate_duplicates: true
+duplicate_retry_limit: 50

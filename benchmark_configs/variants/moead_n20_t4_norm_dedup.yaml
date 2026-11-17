@@ -1,0 +1,18 @@
+name: moead_n20_t4_norm_dedup
+description: >-
+  MOEA/D of Zhang & Li (2007) (algorithms/ga/moead.py): Tchebycheff, replacement <=, one child per subproblem evaluated once; normalization Eq. 9 (sec. V-G); duplicate elimination and archive as nsga3_finite_dedup. N = 20 as the NSGA baselines, T/N = 0.2 as the paper's 2-objective setting; crossover 1.0, mutation 1/n (n = 6). Candidate, not yet in any matrix.
+algorithm: moead
+population_size: 20
+weight_divisions: 19
+neighbourhood_size: 4
+scalarization: tchebycheff
+normalization: population
+replacement: leq
+evaluation: steady
+crossover_rate: 1.0
+mutation_rate: 0.16666666666666666
+mutation_strategy: standard
+archive_source: evaluated
+archive_identity: genotype
+eliminate_duplicates: true
+duplicate_retry_limit: 50

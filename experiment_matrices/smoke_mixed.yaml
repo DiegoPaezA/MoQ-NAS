@@ -23,5 +23,7 @@ experiments:
   - {algo: nsga2,  config: experiment_configs/cifar_mo/config0_5_mixed.yaml, name: nsga2}
   - {algo: nsga3,  config: experiment_configs/cifar_mo/config0_5_mixed.yaml, name: nsga3,
     overrides: {ref_divisions: 4}}
+    # MOEA/D = Zhang & Li 2007 (docs/stages/moead_implementation_audit.md); population_size must be a
+    # simplex-lattice size for the number of objectives, and moead_T <= population_size.
   - {algo: moead,  config: experiment_configs/cifar_mo/config0_5_mixed.yaml, name: moead,
-    overrides: {ref_divisions: 4, moead_T: 5, moead_scalar: tchebycheff, moead_pneighbor: 0.9}}
+    overrides: {moead_T: 5, moead_scalar: tchebycheff}}

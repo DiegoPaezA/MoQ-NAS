@@ -92,8 +92,6 @@ def _apply_archive_options(engine, args, logger):
             logger.warning("--archive_source/--archive_identity ignored: "
                            f"{type(engine).__name__} has no external Pareto archive.")
         return
-    if source == 'evaluated' and type(engine).__name__ == 'MOEAD':
-        raise ValueError("--archive_source evaluated is not implemented for MOEA/D.")
     engine.archive_source = source
     engine.archive_identity = identity
     logger.info(f"External archive: source={source}, identity={identity}.")
@@ -203,10 +201,12 @@ def main(**args):
             log_level=config.train_spec['log_level'],
             data_file=config.files_spec['data_file'],
             use_cache=False,  # unified cache wraps eval_pop (core/eval_cache.py)
-            divisions=args.get('ref_divisions', None),          # reuse NSGA-III arg name
+            divisions=args.get('ref_divisions', None),          # lattice H; None = deduced from N
             T=args.get('moead_T', 20),
             scalar_method=args.get('moead_scalar', 'tchebycheff'),
-            prob_neighbor_mating=args.get('moead_pneighbor', 0.9),
+            normalization=args.get('moead_normalization') or 'none',
+            replacement=args.get('moead_replacement') or 'leq',
+            evaluation=args.get('moead_evaluation') or 'steady',
         )
     elif algo == 'qnas':
         if qnas is None:
@@ -372,8 +372,13 @@ if __name__ == '__main__':
     parser.add_argument('--moead_scalar', type=str, default='tchebycheff',
                         choices=['tchebycheff', 'weighted_sum'],
                         help='Scalarization method for MOEA/D.')
-    parser.add_argument('--moead_pneighbor', type=float, default=0.9,
-                        help='Probability of mating within neighborhood in MOEA/D.')
+    parser.add_argument('--moead_normalization', type=str, default='none', choices=['none', 'population'],
+                        help='MOEA/D objective normalization (population = Eq. 9 of Zhang & Li 2007).')
+    parser.add_argument('--moead_replacement', type=str, default='leq', choices=['leq', 'lt'],
+                        help='MOEA/D neighbour replacement rule (leq = paper).')
+    parser.add_argument('--moead_evaluation', type=str, default='steady', choices=['steady', 'batch'],
+                        help='MOEA/D: steady = one evaluation call per child (paper; trainings run one '
+                             'at a time); batch = the N children of a generation in one call (parallel).')
 
     # QNAS/MO-QNAS extras (kept for compatibility)
     parser.add_argument('--elite_mode', type=str, default='global_k',
