@@ -1,0 +1,42 @@
+# Stage 4A (approved after X2): mode (winner-takes-all) update vs update toward the full elite histogram,
+# without crossover. Section `preliminary` FROZEN 2026-11-15 before running any preliminary part; the
+# `ablation` section is written (and frozen) only if the preliminary gate says GO.
+name: stage4a_distribution_update
+instances:
+  T-2b: tss_c10_acc_edgegpu
+  T-3:  tss_c10_acc_flops_edgegpu
+  T-4:  tss_c10_acc_flops_edgegpu_pixel3
+
+rules:
+  A1_mode: engine _update unchanged (winner = argmax q, bump = iota * mu * q_max, cap 0.9, floor 0.002)
+  A2_dist: >-
+    p <- p + rho (q - p), rho = min(1, delta / TV(q, p)), delta = iota * mu * q_max (the A1 bump), then the
+    same bounds [0.002, 0.9] and renormalisation. Same nominal TV displacement per update as A1.
+  step_scale: c in {1, 4, 8} (mu = 0.07 c cosine(1 -> 0.8)), frequency eta unchanged (0.25 -> 0.10 -> 0.25)
+
+preliminary:
+  script: scripts/benchmarks/stage4a_preliminary.py
+  parts:
+    math: Monte Carlo of exact one-step expectations under neutral targets and the persistent-target fixed point
+    synthetic: one quantum individual, 200 seeds; targets neutral_fresh, neutral_persistent (r = 0.1), informative
+    replay: recorded guiding pools of stage-2 E3 and neutral E3 runs (3 instances x 10 seeds), open loop
+    closed: closed-loop offline simulator of E3 without crossover, 3 instances x {neutral, signal} x 10 seeds
+  premature_fixation: median entropy_last < 0.5 (normalised) or median share_maxp_gt_0p8 >= 0.25 (X2 rule)
+  gate:
+    V_simulator_validity: >-
+      with A1 the closed-loop neutral simulator classifies c=1 as not fixating and c=4 and c=8 as fixating
+      in >= 2 of 3 instances (the X2 pattern), and with signal A1 c=8 has lower median IGD+ at U=500 than
+      A1 c=1 in >= 2 of 3 instances. If V fails the closed-loop results are illustrative only and H1/H2 are
+      judged on synthetic + replay (H1) and cannot be judged (H2) -> STOP.
+    H1_no_neutral_fixation: >-
+      A2 at some c* in {4, 8} does not meet the premature-fixation rule in the closed-loop neutral simulator
+      in 3 of 3 instances, nor in the synthetic neutral_persistent and the neutral replay.
+    H2_learning_retained: >-
+      with signal, A2 at the same c* has median IGD+ at U=500 below A1 c=1 (E3) in >= 2 of 3 instances,
+      median front_mass_ratio_g10 >= 2x that of A1 c=1 in >= 2 of 3 instances, and reaches U=1000 within
+      2000 requests in >= 9 of 10 seeds in every instance.
+    H3_calibration_reported: >-
+      realised TV per generation (first 10 and mean) of A2 vs A1 at the same c is reported; it is not a
+      pass/fail criterion (nominal displacement is matched by construction, realised displacement is an outcome).
+    decision: GO to implementation and ablation only if V, H1 and H2 hold; otherwise document and STOP at the gate.
+reserved: {seeds: 1001-1030, protocols: [tss_c100_*, tss_in16_*, sss_*]}

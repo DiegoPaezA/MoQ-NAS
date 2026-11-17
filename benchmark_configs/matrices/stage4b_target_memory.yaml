@@ -1,0 +1,46 @@
+# Stage 4B (approved after the 4A NO GO): persistence and quality of the information used to update the PMFs.
+# Rule A1 (engine mode update) everywhere; A2 is not used. No crossover. Section `preliminary` FROZEN
+# 2026-11-15 before running any part; an `ablation` section is added (and frozen) only after a GO.
+name: stage4b_target_memory
+instances:
+  T-2b: tss_c10_acc_edgegpu
+  T-3:  tss_c10_acc_flops_edgegpu
+  T-4:  tss_c10_acc_flops_edgegpu_pixel3
+
+factors:      # one factor changed per cell relative to F0; everything else is E3 without crossover
+  F0:  {source: archive, K: 5,  beta: 0.0}   # original: cumulative archive front, top-5 per direction, no memory
+  R1:  {source: window,  W: 1,  K: 5, beta: 0.0}   # recency: front of the requests of the last W generations only
+  R5:  {source: window,  W: 5,  K: 5, beta: 0.0}
+  K10: {source: archive, K: 10, beta: 0.0}   # effective size of the elite set (capped by the pool size)
+  K20: {source: archive, K: 20, beta: 0.0}
+  M5:  {source: archive, K: 5,  beta: 0.5}   # temporal memory: q_mem <- beta q_mem + (1 - beta) q, per individual,
+  M8:  {source: archive, K: 5,  beta: 0.8}   #   all genes every generation, initialised with the first q;
+                                             #   winner = argmax q_mem, bump = iota mu q_mem[winner]
+step_scale: {c: [1, 4]}                      # c = 1 is E3; c = 4 is the smallest X2 scale that fixated
+controls: {E0sim: frozen PMF (uniform sampling) in the same simulator}
+external_reference: N3D (nsga3_finite_dedup) real runs of X1, reported only (the simulator cannot run NSGA)
+
+preliminary:
+  script: scripts/benchmarks/stage4b_preliminary.py
+  simulator: closed-loop E3 without crossover validated in 4A (V); 10 simulator seeds; neutral i.i.d. U(0,1) and signal
+  diagnostics: [elite persistence (Jaccard of consecutive elite sets), distinct genotypes among the elites, pool size]
+  metrics: [igd_plus_500, igd_plus_1000, hv_ratio_500, front_found_500, entropy_last, share_maxp_gt_0p8,
+            jsd_between_individuals, distinct_total, duplicate_fraction, reached_500, reached_1000, front_mass_ratio_g10]
+  gate:
+    P0_reproduction: F0 (both c) reproduces the 4A closed-loop A1 results seed by seed (same simulator code path).
+    N_no_fixation: neutral twin median entropy_last >= 0.5 and median share_maxp_gt_0p8 < 0.25 in 3 of 3 instances.
+    D_distinct: >-
+      with signal, U=1000 reached within 2000 requests in >= 9 of 10 seeds in every instance and median
+      duplicate_fraction <= 0.25 in every instance (E3 ~0.11; X2 c=4 ~0.47).
+    Q_quality: >-
+      median IGD+ at U=500 <= 0.9 x that of F0 c=1 (E3) in >= 2 of 3 instances and median IGD+ at U=1000
+      <= that of F0 c=1 in >= 2 of 3 instances.
+    L_learning: >-
+      median front_mass_ratio_g10 >= 1.25 x that of F0 c=1 in >= 2 of 3 instances (the PMF itself moves toward
+      the exact front; a quality gain without it is classed as an exploration change, not learning).
+    decision: >-
+      GO for a cell that meets N, D, Q and L. If several do, the one with the lowest mean rank of median IGD+
+      at U=500 over the three instances; ties -> c = 1, then the simpler factor (R < K < M). Only that cell is
+      implemented (explicit option, default off, bit-identical when off) and ablated without crossover.
+      If none does -> NO GO, document and stop.
+reserved: {seeds: 1001-1030, protocols: [tss_c100_*, tss_in16_*, sss_*]}

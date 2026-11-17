@@ -1,0 +1,80 @@
+# Stage 4D.1 (approved 2026-11-16 after closing 3A.4): OFFLINE diagnostic of dependencies between genes. FROZEN
+# 2026-11-16 before any 4D.1 computation. No MoQ-NAS change, no NAS campaign, no SSS, no reserved data, no GPU.
+# Source design: roadmap 4D.1 (causal interactions on complete tables, front MI with nulls, conditional / tree /
+# block models on synthetic problems with known truth, TSS development tables) and review X3 (landscape vs elites).
+# Author decisions: Q5R4 (E3) is the reference; Nq/R/Nd studies closed; 4C.1 and any change of the probabilistic
+# representation postponed until there is enough evidence.
+#
+# Question: is the gene-independent PMF (product of per-gene marginals) a RELEVANT limitation for learning and
+# generating competitive architectures? Two levels are kept apart (review A.3):
+#   (a) landscape: interactions of the performance function over the complete table;
+#   (b) target: dependencies in the architectures that are SELECTED (exact front, the top sets each Q5R4 direction
+#       aims at, and the elites the Q5R4 PMFs actually received). Only (b) can be exploited by a sampling model.
+name: stage4d1_dependency
+instances:                          # development tables only (cifar10-valid validation accuracy; no test column)
+  T-2b: tss_c10_acc_edgegpu
+  T-3:  tss_c10_acc_flops_edgegpu
+  T-4:  tss_c10_acc_flops_edgegpu_pixel3
+reference_runs: {variant: moqnas_topk_directed_noxover, source: data/benchmarks/runs/stage2, seeds: 1-10}   # Q5R4
+reserved: {seeds: 1001-1030, protocols: [tss_c100_*, tss_in16_*, sss_*]}
+out: data/benchmarks/analysis/stage4d1
+genes: "TSS 6 edges (1<-0, 2<-0, 2<-1, 3<-0, 3<-1, 3<-2), F = 5 ops (none, skip, conv1x1, conv3x3, avgpool)"
+sets:
+  front: exact Pareto front of the instance (offline reference)
+  top_d: "top 0.5 % of the table (78 architectures) by s_d = g . lambda_d, lambda_d = the 5 Q5R4 G0 directions"
+  elites_d: "distinct K = 5 direction elites received by Q5R4 PMF d in generations 50-99 (per seed), recomputed from the logged pools"
+selection_null: >-
+  additive surrogate: every objective column replaced by its exact main-effects (additive) approximation over the
+  full factorial; its own front and top_d are built the same way. Dependencies present there are induced by
+  (multi-objective) selection, not by epistasis.
+
+analyses:
+  A_landscape:
+    anova: "exact functional ANOVA (5^6 full factorial): variance share by interaction order, raw and rank, per objective and per s_d; repeated on the no-none sub-factorial (4^6 = 4096, every edge live)"
+    structure: "functional classes (canonical genotype: dead edges set to none), share of non-canonical genotypes, dead edges per architecture in each set"
+    local_epistasis: >-
+      at every base x in top_d, every double mutant (genes a < b, all alternative ops): sign epistasis = the sign
+      of the effect of one mutation flips with the other, both |effects| > tau_d; tau_d = 0.01 x (max s_d - median
+      s_d) over the table. "structural" if any of the 4 genotypes of the square differs in its live-edge pattern
+      or the square uses op none; otherwise "operational". Additive surrogate = 0 by construction (check).
+  B_target_dependence:
+    pairwise: "MI per gene pair, permutation null (columns shuffled independently, 1000 perms), Holm over 15 pairs"
+    structural_share: "for Holm-significant pairs: share of sum |pointwise MI| carried by cells with op none"
+    higher_order: "total correlation obs vs permutation null; residual TC not captured by the Chow-Liu tree"
+  C_representation:
+    models: "P = product of marginals (MLE, alpha 0.5); E = engine fixed point (mode, max p 0.9); CL = Chow-Liu tree (alpha 0.5); MIX_K = mixture of K products, K in {2, 3, 4} (EM, alpha 0.5, 10 restarts)"
+    held_out: "10-fold CV x 5 repeats: log-likelihood gain per architecture vs P (nats), and held-out mass ratio N . mean p(x_test) (generalisation to unseen good architectures); 95 % bootstrap CI over held-out points"
+    search_metrics: "models fitted on the whole set, mixture over the 5 directions: front mass ratio, own top_d mass ratio, expected normalised regret E[s* - s]/(s* - mean s)"
+    gaps: >-
+      on own top_d mass (held-out): A = actual Q5R4 PMF of direction d at g99 (median of 10 seeds); learning gap =
+      P_ho / A; representation gap = max(CL_ho, MIX_ho) / P_ho
+  D_synthetic:
+    reps: 20
+    sizes: [78, 238]
+    S0_independent: "set sampled from a random product distribution (Dirichlet(0.5) marginals): no dependence"
+    S1_additive_selection: "random additive accuracy + additive cost; front and top 0.5 % of a scalarisation"
+    S2_planted_pair: "additive + bonus on (g0, g3) in {(2, 2), (3, 3)} large enough to dominate: top set holds both combinations, the crossed ones are bad"
+    S3_connectivity: "additive fitness of the CANONICAL genotype (dead edges count as none): neutrality only"
+
+criteria:
+  V_pipeline: >-
+    S0: CL gain CI lower bound > 0 in <= 10 % of reps (specificity); S2: CL gain CI lower > 0 AND the planted pair
+    Holm-significant in >= 80 % of reps at size 78 (power); S3: no-none ANOVA interaction share = 0 and every sign
+    epistasis square structural. If V fails, B/C conclusions are "inconclusive".
+  C1_landscape_epistasis: "descriptive: interaction share (rank) on the full and no-none factorials; operational sign-epistasis rate at top_d"
+  C2_target_dependence_beyond_selection: >-
+    in a set: best dependency model (CL or MIX) held-out log-likelihood gain CI lower bound > the upper bound of
+    the same gain on the matching additive-surrogate set. Holds for an instance if it holds in >= 3 of its 6 sets
+    (front + 5 top_d).
+  C3_relevant_for_search: >-
+    held-out own-target mass gain of the best dependency model over P >= 1.25 with bootstrap CI lower bound > 1
+    in >= 3 of the 5 top_d of an instance.
+  C4_not_structural: "median structural share of the significant pairs < 0.5 AND operational sign-epistasis rate >= 5 % at top_d"
+  C5_binding: "representation gap >= learning gap (median over directions)"
+  decision: >-
+    "limiting" if C2, C3, C4 and C5 hold in >= 2 of 3 instances; "secondary" if C2 and C3 hold in >= 2 instances
+    but C4 or C5 fails; "not limiting" otherwise. 4D.2 justified only if "limiting", or "secondary" with
+    operational dependence concentrated in <= 3 gene pairs carrying >= 50 % of the CL gain (a hypothesis-driven
+    model). Evidence for 4C.1 (within-direction multimodality): MIX gain - CL gain CI lower > 0 on top_d in >= 2
+    instances. If neither: keep the representation; the limit is learning (gap A -> P) or elsewhere.
+  final: report only; the author decides G-4D.1.

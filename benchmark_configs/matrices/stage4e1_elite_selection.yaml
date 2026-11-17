@@ -1,0 +1,47 @@
+# Stage 4E.1 (approved 2026-11-16 after closing 4D.1): OFFLINE diagnostic of the definition of the per-direction
+# update targets (elite selection) of E3/Q5R4. FROZEN 2026-11-16 before any 4E.1 computation. Last bounded diagnostic
+# of the experimental phase. No MoQ-NAS change, no NAS campaign, no new PMF alternative, no hyper-parameter study,
+# no SSS, no reserved data, no training, no GPU.
+#
+# Engine facts (code): the elite pool is the global Pareto archive (genotype identity), objectives min-max normalised
+# on that pool (maximisation form g), score = weighted sum g . lambda_d, top-K (K = 5, topP_mult = 1), quantile mask
+# moead_q_low = 0 (inactive). The update target q of direction d = per-gene histogram of its K elites.
+name: stage4e1_elite_selection
+instances: {T-2b: tss_c10_acc_edgegpu, T-3: tss_c10_acc_flops_edgegpu, T-4: tss_c10_acc_flops_edgegpu_pixel3}
+reference_runs: {variant: moqnas_topk_directed_noxover, source: data/benchmarks/runs/stage2, seeds: 1-10}   # Q5R4
+out: data/benchmarks/analysis/stage4e1
+arms:                                   # each one mechanism; objective 0 is validation accuracy in every instance
+  WS:     current engine (replayed exactly with MOEADHelper.elite_indices)
+  TCH:    "Tchebycheff on the same pool normalisation: score = -max_m lambda'_m (1 - g_m), lambda'_m = max(lambda_m, 1e-6); ties by WS score. Pareto-compliant; the problem is unchanged"
+  WS_F:   "WS restricted to pool members with g_acc >= pool median of g_acc (quality floor; fewer than K pass -> all). Changes WHAT the PMFs are steered to, not the archive or the indicators"
+  TCH_F:  TCH with the same floor (separates scalarisation from floor, 2 x 2)
+  WS_Q50: "engine's existing mask with moead_q_low = 0.5 (every objective >= its pool median); configuration only; one declared value, not a study"
+  WS_FD:  "WS ranking, K distinct FUNCTIONS (canonical genotype: dead edges = none), filled in rank order if fewer exist"
+replay: >-
+  every logged pool (generations 1-99) of the 30 Q5R4 runs; the same pool for every arm, so arms are paired. This is
+  a ONE-STEP counterfactual: the pools were produced by WS-driven PMFs; it measures the information the targets
+  would carry from the same evidence, not the search that the arm would produce.
+metrics:                                # per generation, then mean over generations 1-99 per run (50-99 reported)
+  empty_share: share of the 25 elite slots (5 directions x K) that are the network with no input->output path
+  functions_per_dir: mean over directions of distinct functions among its K elites (max 5)
+  elite_acc_median: median validation accuracy of the 25 slots
+  elite_igd_plus: IGD+ of the union of all directions' elites to the exact front (offline reference)
+  elite_hv_ratio: HV/HV* of that union (trade-off coverage)
+  elite_regions: distinct stage-3 regions among the union (cosine assignment of the normalised objectives)
+  target_front_mass: front mass ratio of the mixture over directions of the engine fixed point of each target (max p 0.9 on the per-gene argmax of q)
+  target_entropy: mean per-gene entropy of q (descriptive)
+full_table: >-
+  the same arms with the whole table as pool (table normalisation): K = 5 and the top 0.5 % per direction: empty share,
+  distinct functions, median accuracy, share on the exact front. Floor problem-change check: HV of the exact-front points
+  with accuracy >= the front median, / HV*.
+statistics: "Wilcoxon signed-rank over the 10 seeds (paired, same pools), arm vs WS; Holm within instance over 5 arms x 5 primary metrics [empty_share, functions_per_dir, elite_igd_plus, elite_hv_ratio, target_front_mass]"
+criteria:
+  S1_information: "target_front_mass >= 1.25 x WS (Holm) OR elite_igd_plus <= 0.8 x WS (Holm)"
+  S2_no_coverage_loss: "elite_hv_ratio not Holm-worse than WS and median ratio >= 0.99; elite_regions median not lower"
+  S3_problem: "TCH, WS_FD: Pareto-compliant / same problem. Floors (WS_F, TCH_F, WS_Q50): floor-restricted front HV >= 0.95 HV*, otherwise the arm is an explicit change of the problem that needs the author's approval and cannot be proposed as a minimal fix"
+  mechanism_checks: "empty_share and functions_per_dir explain WHY; they are not sufficient by themselves"
+  decision: >-
+    an arm is "evidence" if S1, S2 and S3 hold in >= 2 of 3 instances. If at least one arm is evidence: describe the
+    minimal modification (one mechanism) for a LATER online evaluation, not implemented. If none: recommend closing
+    this line in TSS. Either way the experimental phase closes after this gate (author decision).
+  final: report only; the author decides G-4E.1.
