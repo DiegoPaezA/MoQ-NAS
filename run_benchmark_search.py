@@ -78,7 +78,7 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
             neutral_objectives: bool = False, direction_log: bool = False) -> dict:
     """Execute one (protocol, variant, seed) run and return its metadata."""
     from algorithms.checkpoint import checkpoint_path, load_checkpoint
-    from benchmarks.evaluator import BenchmarkEvaluator
+    from benchmarks.evaluator import BenchmarkEvaluator, BudgetExhausted
     from benchmarks.spaces import get_space
     from benchmarks.table import BenchmarkTable
     from benchmarks import variants as V
@@ -89,6 +89,12 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
     V.validate_protocol(protocol)
     V.validate_variant(variant)
     budget = int(protocol["budget"])
+    spec = V.budget_spec(protocol)
+    distinct = spec["currency"] == "distinct"
+    if distinct and resume:
+        raise ValueError("B_dist runs (budget_currency: distinct) are not resumable; run them again")
+    if distinct and neutral_objectives:
+        raise ValueError("neutral objectives are not defined for B_dist runs")
 
     table_path = protocol["table"]
     if not os.path.isabs(table_path):
@@ -109,7 +115,8 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
         table, space, protocol["objectives"],
         allow_test_in_search=bool(protocol["allow_test_in_search"]),
         neutral_seed=(10_000 + seed) if neutral_objectives else None,
-        trace_path=trace_path)
+        trace_path=trace_path,
+        distinct_budget=spec["distinct"], request_cap=budget if distinct else None)
 
     set_global_seeds(seed)
     engine = V.build_engine(variant, space, evaluator, run_dir, budget, log_level=log_level, seed=seed)
@@ -137,9 +144,14 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
         "code": code_state(), "environment": environment(),
         "status": "running",
     }
+    if distinct:
+        meta["budget_policy"] = ("B_dist: repeated architectures are served by the cache and free; "
+                                 f"stop at {spec['distinct']} distinct architectures or "
+                                 f"{budget} requests (engine horizon)")
+        meta["budget_spec"] = spec
 
     resumed_from = None
-    if variant["algorithm"] != "random_search":
+    if variant["algorithm"] not in ("random_search", "moead_zl2007"):
         engine.checkpoint_extra = {
             "fingerprint": evaluator.fingerprint, "seed": seed,
             "variant_hash": meta["variant_hash"], "protocol_hash": meta["protocol_hash"],
@@ -150,7 +162,7 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
         elif os.path.exists(checkpoint_path(engine)):
             os.remove(checkpoint_path(engine))
     elif resume:
-        raise ValueError("random_search runs are not checkpointed; run them again instead of resuming")
+        raise ValueError(f"{variant['algorithm']} runs are not checkpointed; run them again instead of resuming")
     meta["resumed_from_generation"] = resumed_from
     dlog = None
     if direction_log and variant["algorithm"] == "moqnas":
@@ -162,7 +174,11 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
         json.dump(_jsonable(meta), f, indent=2)
 
     t0 = time.time()
-    engine.evolve()
+    try:
+        engine.evolve()
+    except BudgetExhausted:
+        if not distinct:
+            raise
     wall = time.time() - t0
     evaluator.save_trace(trace_path)
     if dlog is not None:
@@ -172,12 +188,26 @@ def run_one(protocol_path: str, variant_path: str, seed: int, out_root: str,
     counters = evaluator.counters()
     counters["engine_total_eval"] = int(engine.total_eval)
     problems = []
-    if counters["evaluation_requests"] != budget:
-        problems.append(f"trace has {counters['evaluation_requests']} requests, budget is {budget}")
-    if counters["engine_total_eval"] != budget:
-        problems.append(f"engine counted {counters['engine_total_eval']} evaluations, budget is {budget}")
+    if not distinct:
+        if counters["evaluation_requests"] != budget:
+            problems.append(f"trace has {counters['evaluation_requests']} requests, budget is {budget}")
+        if counters["engine_total_eval"] != budget:
+            problems.append(f"engine counted {counters['engine_total_eval']} evaluations, budget is {budget}")
+    else:
+        if counters["evaluation_requests"] > budget:
+            problems.append(f"trace has {counters['evaluation_requests']} requests, cap is {budget}")
+        if counters["engine_total_eval"] != counters["evaluation_requests"]:
+            problems.append(f"engine counted {counters['engine_total_eval']} evaluations, "
+                            f"trace has {counters['evaluation_requests']}")
+    if getattr(engine, "dedup_stats", None) is not None:
+        meta["dedup_stats"] = dict(engine.dedup_stats)
+    status = "ok"
+    if problems:
+        status = "inconsistent"
+    elif distinct and not counters["distinct_budget_reached"]:
+        status = "distinct_budget_not_reached"
     meta.update(counters=counters, wall_time_s=wall, final_archive=final_archive(engine),
-                status="ok" if not problems else "inconsistent", problems=problems)
+                status=status, problems=problems)
     with open(meta_path, "w") as f:
         json.dump(_jsonable(meta), f, indent=2)
     if problems:

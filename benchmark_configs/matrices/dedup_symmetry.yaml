@@ -1,0 +1,92 @@
+# Symmetry test (approved after the 4B NO GO; before 3A.3-3A.4): MoQ-NAS with the SAME duplicate elimination
+# that X1 gave to NSGA (benchmarks/dedup.py): reject any sampled architecture already evaluated in the whole
+# history or repeated in the batch; one "round" = one call of the engine's own sampler (generate_classical, the
+# analogue of one NSGA mating round); at most duplicate_retry_limit = 50 rounds per generation (gen 0 included);
+# the batch is then filled with the last round's duplicates (forced_duplicates). PMF update UNCHANGED (A1, original
+# target), no crossover. Section `preliminary` FROZEN 2026-11-15 before running; `confirmation` added only after GO.
+name: dedup_symmetry
+instances:
+  T-2b: tss_c10_acc_edgegpu
+  T-3:  tss_c10_acc_flops_edgegpu
+  T-4:  tss_c10_acc_flops_edgegpu_pixel3
+cells:                    # 2 x 2 (step c x dedup) + learning-free controls with and without dedup
+  E3c1:   {c: 1, dedup: false}       # = E3 / L1
+  E3c4:   {c: 4, dedup: false}       # = L4 (X2)
+  E3c1D:  {c: 1, dedup: true}
+  E3c4D:  {c: 4, dedup: true}
+  E0:     {frozen: true, dedup: false}
+  E0D:    {frozen: true, dedup: true}  # uniform sampling without repetition: the pure effect of dedup, no learning
+neutral_twins: all cells (i.i.d. U(0,1) objectives)
+external_reference: N3D (nsga3_finite_dedup, real X1 runs)
+
+effects:                  # how gains are attributed (item 6)
+  dedup_effect:    XD vs X (same c, same PMF rule)
+  learning_effect: "E3cD vs E0D (both without repetitions: what the PMF adds beyond sampling new architectures)"
+  step_effect:     E3c4D vs E3c1D
+
+metrics:
+  quality: "[igd_plus, hv_ratio, front_found] at U = 500 and 1000 (B_dist primary), igd_plus at 2000 requests (B_sol)"
+  novelty_cost: [requests_to_U, distinct_total, duplicate_fraction, rejected_samples, sampling_rounds,
+                 forced_duplicates, resampling_cost = candidate samples drawn / requests]
+  pmf: [entropy_last, share_maxp_gt_0p8, front_mass_ratio_g10]
+  neutral: [entropy_last, share_maxp_gt_0p8, forced_duplicates, resampling_cost]
+
+preliminary:
+  script: scripts/benchmarks/dedup_symmetry_preliminary.py
+  simulator: "closed-loop E3 without crossover validated in 4A/4B (P0: cells without dedup reproduce 4B F0/E0sim seed by seed)"
+  gate:
+    S_novelty: the cell reaches U=1000 in >= 9/10 seeds in every instance with forced_duplicates <= 5 % of requests.
+    S_learning: >-
+      median IGD+ at U=500 <= 0.9 x that of E0D in >= 2 of 3 instances and median front_mass_ratio_g10 >= 1.25
+      (E0D = 1 by construction) in >= 2 of 3 instances: the PMF adds something beyond sampling without repetition.
+    S_quality: >-
+      median IGD+ at U=500 and at U=1000 <= those of E3c1 (original E3) in >= 2 of 3 instances.
+    neutral_fixation: >-
+      reported for every cell (X2 rule: median entropy < 0.5 or share max p > 0.8 >= 0.25). Dedup does not change
+      the update, so a fixating neutral twin is expected for c = 4; it does not block GO but any gain of that cell
+      is then attributed to step + dedup, not to learning, and its resampling cost is reported.
+    decision: >-
+      GO to real-benchmark confirmation if E3c1D or E3c4D meets S_novelty, S_learning and S_quality.
+      Otherwise NO GO: document and stop (no engine change).
+reserved: {seeds: 1001-1030, protocols: [tss_c100_*, tss_in16_*, sss_*]}
+
+# Preliminary gate result (2026-11-15, gate.csv): GO for E3c4D only (S_novelty, S_learning, S_quality met; its
+# neutral twin fixates as declared, so its gains are attributed to step + dedup). E3c1D fails S_quality.
+# Section `confirmation` FROZEN 2026-11-15 before implementing the engine option and before any real run.
+confirmation:
+  option: >-
+    eliminate_duplicates (default false = original MOQNAS, bit-identical) + duplicate_retry_limit = 50, the X1
+    semantics (benchmarks/dedup.py): a round = one call of MOQNAS.generate_classical (PMF sampling; the update
+    intensity iota keeps the value drawn in the first round of the generation), history = every architecture
+    evaluated before, generation 0 included; PMF update untouched.
+  protocols: same as X2 (2000-request horizon; B_dist primary as prefixes U = 100/250/500/1000; B_sol 2000)
+  seeds: 1-10
+  new_runs:
+    E3c1D:  {variant: moqnas_topk_directed_noxover_dedup}
+    E3c4D:  {variant: moqnas_topk_directed_noxover_c4_dedup}
+    E0D:    {variant: moqnas_frozen_noxover_dedup}
+    E3c1Dn: {variant: moqnas_topk_directed_noxover_dedup, neutral: true}
+    E3c4Dn: {variant: moqnas_topk_directed_noxover_c4_dedup, neutral: true}
+  reused: {L1: stage2 E3, L4: x2 c4, E0: stage2, RS: stage2, N3D: x1, L1n: stage2, L4n: x2}
+  runs: {new: 150, reused: 210}
+  contrasts:            # Mann-Whitney two-sided, A12, bootstrap CI; Holm within family and metric
+    D_dedup_effect:    {pairs: [E3c1D:L1, E3c4D:L4, E0D:E0], at: [500, 1000], metrics: [igd_plus, hv_ratio, front_found]}
+    P_learning_effect: {pairs: [E3c1D:E0D, E3c4D:E0D], at: [500, 1000], metrics: [igd_plus, hv_ratio, front_found]}
+    Q_vs_original:     {pairs: [E3c1D:L1, E3c4D:L1], at: [500, 1000], metrics: [igd_plus, hv_ratio, front_found]}
+    G_gap_to_N3D:      {pairs: [E3c1D:N3D, E3c4D:N3D, L1:N3D], at: [500, 1000], metrics: [igd_plus]}
+    B_sol_2000:        {pairs: [E3c1D:L1, E3c4D:L4, E3c4D:N3D], metrics: [igd_plus_sol2000]}
+    N_neutral:         {pairs: [E3c1Dn:L1n, E3c4Dn:L4n], metrics: [entropy_last, share_rows_maxp_gt_0p8_last]}
+  gate:
+    C_confirm: >-
+      E3c4D reaches U=1000 in 10/10 seeds in every instance with forced duplicates <= 5 % of requests, is better
+      than L1 in IGD+ at U=500 and at U=1000 (Q_vs_original, Holm < 0.05) in >= 2 of 3 instances, and better than
+      E0D in IGD+ at U=500 (P_learning_effect, Holm < 0.05) in >= 2 of 3 instances.
+    attribution: >-
+      dedup effect = D_dedup_effect; learning effect = P_learning_effect; a gain of E3c4D over L1 that is not
+      also a gain of E3c4D over L4 (D family) is attributed to the step, not to dedup. Any cell whose neutral twin
+      meets the X2 fixation rule is reported as "step + dedup", never as improved probabilistic learning.
+    symmetry_question: >-
+      the comparison with N3D is called symmetric-explained if E3c4D is not worse than N3D at U=500 (Holm);
+      otherwise the B_dist gap to N3D is not explained by the duplicate asymmetry.
+    decision: >-
+      report only; no variant is frozen as the new MoQ-NAS default by this test. Next block is the author's call.

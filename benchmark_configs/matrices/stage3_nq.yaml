@@ -1,0 +1,104 @@
+# Stage 3A.3 (approved 2026-11-16 after closing the symmetry test): Nq x R with N = Nq*R = 20 constant, Nd = Nq,
+# geometry G0 (engine das-dennis), no crossover, original update rule (A1, c = 1: base E3). FROZEN 2026-11-16
+# before any 3A.3 run. Source plan: docs/stages/stage3_3A3_3A4_plan.md (rev. b/c), block 1.
+#
+# Adjustments to the planned block 1, and only these:
+#  * dual-budget protocol of X1/X2: 2000-request horizon; B_dist primary as prefixes U = 250/500/1000 distinct
+#    architectures (repeats free); B_sol = 2000 requests secondary. The plan's "IGD+ at 500 and 2000" becomes
+#    "IGD+ at U = 500 and U = 1000 (B_dist)", with IGD+ at 2000 requests reported.
+#  * N3D (nsga3_finite_dedup, X1) added as the competitive reference (X1/symmetry decision); RS kept.
+#  * neutral twins for every configuration in every instance (plan: only Q20R1 in T-3/T-4), because the X2
+#    premature-fixation rule is applied to every arm since X2.
+#  * geometry cells G2/G2*/G3 are NOT run: G2*/G3 need decisions M-A1/M-A2 and new code (not approved), and the
+#    author scoped this block to Nq x R. Step block (3A.6.4) is closed by X2. Fine region partition (H = 4) is not
+#    introduced; only the fixed stage-3 partition (axes, edge midpoints, centroid) is used.
+#  * 3A.3 cannot separate "more PMFs" from "more directions": Nd = Nq here. That is the F4b control (D5 vs Q5R4)
+#    of 3A.4 and is not anticipated. What 3A.3 isolates: how the same 20 samples per generation are distributed
+#    among PMFs (R samples from each of Nq PMFs), with 99 updates per PMF, the same step, eta and K = 5 per PMF.
+name: stage3_nq
+instances:
+  T-2b: tss_c10_acc_edgegpu                 # control (M = 2); G0 with Nq = 20 uses the engine's Dirichlet
+  T-3:  tss_c10_acc_flops_edgegpu           #   fallback (seed 12345), declared, not corrected
+  T-4:  tss_c10_acc_flops_edgegpu_pixel3    # T-3 and T-4 are the main instances
+seeds: 1-10
+configs:
+  Q5R4:  {variant: moqnas_topk_directed_noxover,       source: reused stage2}   # = E3
+  Q10R2: {variant: moqnas_topk_directed_noxover_q10r2, source: new}
+  Q20R1: {variant: moqnas_topk_directed_noxover_q20r1, source: new}
+controls:
+  E0:  {variant: moqnas_frozen_noxover, source: reused stage2}   # frozen uniform PMF: Nq/R do not change sampling
+  RS:  {variant: random_search,         source: reused stage2}
+  N3D: {variant: nsga3_finite_dedup,    source: reused x1}
+neutral:                                    # objectives i.i.d. U(0,1)
+  Q5R4n:  {variant: moqnas_topk_directed_noxover,       source: reused stage2}
+  Q10R2n: {variant: moqnas_topk_directed_noxover_q10r2, source: new}
+  Q20R1n: {variant: moqnas_topk_directed_noxover_q20r1, source: new}
+runs: {new: 120, reused: 180}               # new: 2 configs x 3 instances x 10 seeds x (signal, neutral)
+out: data/benchmarks/runs/stage3_nq
+reserved: {seeds: 1001-1030, protocols: [tss_c100_*, tss_in16_*, sss_*]}
+
+verification:                               # before analysing results
+  - variants differ from E3 only in num_quantum_ind and repetition; effective Nq*R = 20, Nd = Nq, map i -> i
+  - 100 generations = 99 updates per PMF in every run; status ok; 2000 requests
+  - E3 Q5R4 (signal and neutral) re-executed with the current code = stage 2 bit for bit (trace and PMFs)
+  - same seed twice = identical run; crash + resume = identical run (Q20R1)
+
+# All indicators are computed offline from traces and logged PMFs; front, ideal, nadir and regions never enter
+# the search. "mixture" = (1/Nq) sum_k P_k (equal weights; N fixed so it is comparable across Nq).
+metrics:
+  quality_B_dist: "[igd_plus, hv_ratio, front_found] at U = 250/500/1000"
+  quality_B_sol: "[igd_plus_sol2000, hv_ratio_sol2000, front_found_sol2000]"
+  coverage: "recall_acc_axis_1000 = recall of the accuracy-axis region (stage-3 partition) among the first 1000 distinct; regions_uncovered_1000"
+  efficiency: "[requests_to_500, requests_to_1000, duplicate_fraction, reached_1000]"
+  learning: "front_mass_ratio = mixture mass on the exact front / uniform mass at gens 25/50/99; gen_half_front_mass_gain"
+  multimodality: "regions_mass_gt1_gX = number of fixed regions whose mixture mass on their front points exceeds the uniform mass (X = 25, 99); distinct_modes_g99 = distinct argmax genotypes among the Nq PMFs"
+  diversity: "jsd_between_individuals_last (mean pairwise per-gene JSD), entropy_last, share_rows_maxp_gt_0p8_last"
+  specialization: >-
+    spec_log_ratio_gX = mean_k log( P_k(T_k) / mean_{j: dir_j != dir_k} P_k(T_j) ), T_d = top 0.5 % of the table
+    by offline g . lambda_d (lambda_d = the engine's direction d); dir_jsd_corr_gX = Spearman correlation, over
+    pairs of PMFs, between per-gene mean JSD and the angle between their directions (X = 25, 99)
+  target_redundancy: "elite_jaccard_mean = mean over generations 1-99 and pairs of directions of the Jaccard index of their K = 5 elite genotype sets; elite_jaccard_nn = same for each direction's angular nearest neighbour"
+
+contrasts:                                  # Mann-Whitney two-sided, A12, bootstrap CI; Holm within family and metric
+  F1_quality:   {pairs: [Q10R2:Q5R4, Q20R1:Q5R4, Q20R1:Q10R2], at: [250, 500, 1000], metrics: [igd_plus, hv_ratio, front_found]}
+  F1_bsol:      {pairs: [Q10R2:Q5R4, Q20R1:Q5R4, Q20R1:Q10R2], metrics: [igd_plus_sol2000]}
+  F1_coverage:  {pairs: [Q10R2:Q5R4, Q20R1:Q5R4], metrics: [recall_acc_axis_1000, regions_uncovered_1000]}
+  F1_efficiency: {pairs: [Q10R2:Q5R4, Q20R1:Q5R4], metrics: [duplicate_fraction, requests_to_1000]}
+  F2_multimodality: {pairs: [Q10R2:Q5R4, Q20R1:Q5R4],
+                     metrics: [front_mass_ratio_g25, front_mass_ratio_g99, regions_mass_gt1_g25, regions_mass_gt1_g99,
+                               distinct_modes_g99, jsd_between_individuals_last]}
+  F3_learning_vs_neutral: {pairs: [Q5R4:Q5R4n, Q10R2:Q10R2n, Q20R1:Q20R1n],
+                           metrics: [front_mass_ratio_g25, front_mass_ratio_g99, spec_log_ratio_g99, dir_jsd_corr_g99]}
+  F3_vs_E0:     {pairs: [Q5R4:E0, Q10R2:E0, Q20R1:E0], at: [500, 1000], metrics: [igd_plus]}
+  F4_specialization: {pairs: [Q10R2:Q5R4, Q20R1:Q5R4], metrics: [spec_log_ratio_g99, dir_jsd_corr_g99, elite_jaccard_mean]}
+  G_gap_to_N3D: {pairs: [Q5R4:N3D, Q10R2:N3D, Q20R1:N3D], at: [500, 1000], metrics: [igd_plus]}
+  N_neutral:    {pairs: [Q10R2n:Q5R4n, Q20R1n:Q5R4n], metrics: [entropy_last, share_rows_maxp_gt_0p8_last]}
+
+gate:                                       # plan section 6, adapted to B_dist; evaluated for Q10R2 and Q20R1
+  K1_learning: >-
+    better than its neutral twin in front_mass_ratio_g25 and front_mass_ratio_g99 (F3, Holm < 0.05) with median
+    front_mass_ratio_g99 > 1 (E0 = 1 by construction).
+  K2_no_loss: >-
+    versus Q5R4: no Holm-significant adverse effect and median not worse in igd_plus at U = 500 and U = 1000 and
+    in recall_acc_axis_1000.
+  K3_gain: >-
+    better than Q5R4 (Holm < 0.05) in at least one primary metric [igd_plus_500, igd_plus_1000, front_found_1000,
+    front_mass_ratio_g25, front_mass_ratio_g99, regions_mass_gt1_g99, recall_acc_axis_1000], with the same sign
+    of the median difference in T-3 and T-4.
+  K4_no_fixation: >-
+    neutral twin does not meet the X2 rule (median entropy_last < 0.5 or median share_rows_maxp_gt_0p8_last >=
+    0.25). If it does, gains are attributed to drift and the decision is at most Investigate.
+  decision: >-
+    Keep if K1, K2, K3 hold in T-3 and T-4 (or K1-K3 in one of them and K2 in the other) and K4 holds.
+    Discard if igd_plus at U = 500 or U = 1000 is Holm-significantly worse than Q5R4 in both T-3 and T-4, or
+    recall_acc_axis_1000 is Holm-significantly worse in both. Investigate otherwise. T-2b is reported as control.
+  replication_question: >-
+    the PMFs of a configuration "learn different, direction-organised distributions" if spec_log_ratio_g99 and
+    dir_jsd_corr_g99 are both Holm-better than its neutral twin (F3) in >= 2 of 3 instances; they "replicate"
+    if neither is in any instance; "partial" otherwise. elite_jaccard_* and distinct_modes_g99 are descriptive.
+  continue_to_3A4: >-
+    3A.4 (Nd in {5, 10, 20} with Nq = 20, R = 1, and the F4b control D5 vs Q5R4) is justified only if Q20R1 is
+    not Discard and meets K1 in >= 2 of 3 instances (Nq = 20 is a viable learning base). If additionally Q20R1
+    "replicates" or K3 fails, 3A.4 is justified as the diagnostic of 4C (does sharing a direction diversify?),
+    not as a search for a better configuration. If Q20R1 is Discard, 3A.4 as planned is not justified.
+  final: report only; the author decides the configuration and whether 3A.4 starts.

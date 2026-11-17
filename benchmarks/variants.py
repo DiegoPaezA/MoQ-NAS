@@ -48,14 +48,40 @@ REQUIRED = {
         "mutation_strategy", "elitism", "ref_divisions", "archive_source", "archive_identity",
     ),
     "random_search": ("name", "algorithm", "population_size"),
+    # MOEA/D of Zhang & Li (2007) in the engine family of MOQNAS/NSGA (algorithms/ga/moead.py).
+    "moead": (
+        "name", "algorithm", "population_size", "weight_divisions", "neighbourhood_size",
+        "scalarization", "normalization", "replacement", "evaluation", "crossover_rate",
+        "mutation_rate", "mutation_strategy", "archive_source", "archive_identity",
+    ),
+    # Stand-alone reference implementation of the same algorithm (algorithms/ga/moead_zl2007.py),
+    # validated on ZDT/DTLZ; kept to cross-check "moead".
+    "moead_zl2007": (
+        "name", "algorithm", "population_size", "weight_divisions", "neighbourhood_size",
+        "scalarization", "normalization", "replacement", "crossover_rate", "mutation_rate",
+        "archive_source", "archive_identity",
+    ),
 }
 # Optional keys and the value used when absent (the original behaviour), so
 # configurations written before the option existed keep their meaning and hash.
-OPTIONAL = {"nsga3": {"intercept_fallback": "legacy"},
+# stage X1: duplicate elimination for the NSGA baselines (benchmarks/dedup.py); absent = original.
+_DEDUP = {"eliminate_duplicates": False, "duplicate_retry_limit": None}
+OPTIONAL = {"nsga2": dict(_DEDUP),
+            "nsga3": {"intercept_fallback": "legacy", **_DEDUP},
             # stage 3A.2: "engine" = the directions the engine builds (G0); see benchmarks.geometry
-            "moqnas": {"ref_dir_geometry": "engine", "ref_dir_rotation": "none"}}
+            # symmetry test (after 4B): the same duplicate elimination for MOQNAS; absent = original.
+            # stage 3A.4: ref_dir_count = Nd < Nq shared directions (map i % Nd); absent/null = Nq, original.
+            "moqnas": {"ref_dir_geometry": "engine", "ref_dir_rotation": "none", **_DEDUP,
+                       "ref_dir_count": None},
+            "moead": dict(_DEDUP),
+            "moead_zl2007": dict(_DEDUP)}
 
 REQUIRED_PROTOCOL = ("name", "space", "table", "objectives", "budget", "allow_test_in_search")
+# stage X1: budget currency. Absent = "requests" (B_sol, historical): ``budget`` requests.
+# "distinct" (B_dist): at most ``distinct_budget`` distinct architectures, repeats served by
+# the cache and free; ``budget`` is then the request cap and the engine horizon.
+BUDGET_CURRENCIES = ("requests", "distinct")
+OPTIONAL_PROTOCOL = {"budget_currency": "requests", "distinct_budget": None}
 
 
 def load_yaml(path: str) -> dict:
@@ -80,6 +106,21 @@ def validate_protocol(protocol: dict) -> None:
             raise ValueError(f"protocol objective must have exactly name and column: {obj}")
     if int(protocol["budget"]) <= 0:
         raise ValueError("protocol budget must be a positive number of evaluation requests")
+    currency = protocol.get("budget_currency", "requests")
+    if currency not in BUDGET_CURRENCIES:
+        raise ValueError(f"budget_currency={currency!r}; expected one of {BUDGET_CURRENCIES}")
+    u = protocol.get("distinct_budget")
+    if currency == "requests" and u is not None:
+        raise ValueError("distinct_budget only applies with budget_currency: distinct")
+    if currency == "distinct" and (u is None or not 0 < int(u) <= int(protocol["budget"])):
+        raise ValueError("budget_currency: distinct needs 0 < distinct_budget <= budget (request cap)")
+
+
+def budget_spec(protocol: dict) -> dict:
+    """Budget of a protocol: currency, request horizon/cap and distinct budget."""
+    currency = protocol.get("budget_currency", "requests")
+    return {"currency": currency, "requests": int(protocol["budget"]),
+            "distinct": None if currency == "requests" else int(protocol["distinct_budget"])}
 
 
 def validate_variant(variant: dict) -> None:
@@ -97,11 +138,42 @@ def validate_variant(variant: dict) -> None:
     if algo == "random_search":
         return
     validate_archive_options(variant["archive_source"], variant["archive_identity"])
+    if algo in ("nsga2", "nsga3", "moqnas", "moead", "moead_zl2007"):
+        dedup, retry = option(variant, "eliminate_duplicates"), option(variant, "duplicate_retry_limit")
+        if not isinstance(dedup, bool):
+            raise ValueError("eliminate_duplicates must be true or false")
+        if dedup and (not isinstance(retry, int) or retry < 1):
+            raise ValueError("eliminate_duplicates: true needs an explicit duplicate_retry_limit >= 1")
+        if not dedup and retry is not None:
+            raise ValueError("duplicate_retry_limit only applies with eliminate_duplicates: true")
     if algo == "nsga3":
         from algorithms.ga.nsga3 import INTERCEPT_FALLBACKS
         if option(variant, "intercept_fallback") not in INTERCEPT_FALLBACKS:
             raise ValueError(f"intercept_fallback={variant['intercept_fallback']!r}; "
                              f"expected one of {INTERCEPT_FALLBACKS}")
+    if algo == "moead":
+        from algorithms.ga.moead import EVALUATIONS, NORMALIZATIONS, REPLACEMENTS, SCALAR_METHODS
+        for key, allowed in (("scalarization", SCALAR_METHODS), ("normalization", NORMALIZATIONS),
+                             ("replacement", REPLACEMENTS), ("evaluation", EVALUATIONS)):
+            if variant[key] not in allowed:
+                raise ValueError(f"{key} must be one of {allowed}")
+        if not 2 <= int(variant["neighbourhood_size"]) <= int(variant["population_size"]):
+            raise ValueError("neighbourhood_size must be in [2, population_size]")
+        return
+    if algo == "moead_zl2007":
+        from algorithms.ga.moead_zl2007 import NORMALIZATIONS, REPLACEMENTS
+        if variant["scalarization"] != "tchebycheff":
+            raise ValueError("moead_zl2007: only scalarization: tchebycheff is implemented")
+        if variant["normalization"] not in NORMALIZATIONS:
+            raise ValueError(f"normalization must be one of {NORMALIZATIONS}")
+        if variant["replacement"] not in REPLACEMENTS:
+            raise ValueError(f"replacement must be one of {REPLACEMENTS}")
+        if (variant["archive_source"], variant["archive_identity"]) != ("evaluated", "genotype"):
+            raise ValueError("moead_zl2007 keeps every evaluated genotype: archive_source: evaluated, "
+                             "archive_identity: genotype")
+        if not 2 <= int(variant["neighbourhood_size"]) <= int(variant["population_size"]):
+            raise ValueError("neighbourhood_size must be in [2, population_size]")
+        return
     if algo != "moqnas":
         return
     if variant["elite_mode"] not in ELITE_MODES:
@@ -113,6 +185,8 @@ def validate_variant(variant: dict) -> None:
         raise ValueError(f"ref_dir_rotation={variant['ref_dir_rotation']!r}; expected one of {ROTATIONS}")
     if option(variant, "ref_dir_geometry") == "engine" and option(variant, "ref_dir_rotation") != "none":
         raise ValueError("ref_dir_rotation only applies to ref_dir_geometry other than 'engine'")
+    from benchmarks.geometry import validate_ref_dir_count
+    validate_ref_dir_count(option(variant, "ref_dir_count"), int(variant["num_quantum_ind"]))
     if variant["mo_crossover_strategy"] not in CROSSOVER_STRATEGIES:
         raise ValueError(f"mo_crossover_strategy={variant['mo_crossover_strategy']!r}; "
                          f"expected one of {CROSSOVER_STRATEGIES}")
@@ -142,14 +216,15 @@ def generations_for_budget(algorithm: str, budget: int, pop_size: int) -> int:
     """Generation argument that makes an engine issue exactly ``budget`` requests.
 
     MOQNAS evaluates generation 0 plus ``max_generations`` generations
-    ((G+1)*N requests); NSGA-II/III evaluate ``num_generations`` batches (G*N).
+    ((G+1)*N requests), and so does MOEA/D (initial population plus one child per
+    subproblem and generation); NSGA-II/III evaluate ``num_generations`` batches (G*N).
     """
     if budget % pop_size:
         raise ValueError(f"budget {budget} is not a multiple of the population size {pop_size}")
     batches = budget // pop_size
-    if algorithm == "moqnas":
+    if algorithm in ("moqnas", "moead_zl2007"):
         if batches < 2:
-            raise ValueError("MOQNAS needs a budget of at least two batches")
+            raise ValueError(f"{algorithm} needs a budget of at least two batches")
         return batches - 1
     return batches
 
@@ -193,6 +268,8 @@ def inert_parameters(variant: dict, num_objectives: int = 2) -> list:
             variant["en_pop_crossover"] and variant["mo_crossover_strategy"] == "directional"):
         out.append("ref_dir_method and ref_dir_geometry are inert: neither the update nor the "
                    "crossover uses directions")
+        if option(variant, "ref_dir_count") is not None:
+            out.append("ref_dir_count is inert: neither the update nor the crossover uses directions")
     return out
 
 
@@ -246,13 +323,58 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
         return RandomSearch(evaluator, num_genes=space.num_genes, alphabet=space.alphabet,
                             batch_size=pop, num_batches=gens)
 
+    if algo == "moead_zl2007":
+        from algorithms.ga.moead_zl2007 import MOEADZL2007, lattice_size
+        M = len(common["objectives"])
+        if lattice_size(M, variant["weight_divisions"]) != pop:
+            raise ValueError(f"population_size {pop} != lattice size C(H+M-1, M-1) = "
+                             f"{lattice_size(M, variant['weight_divisions'])} for H="
+                             f"{variant['weight_divisions']}, M={M} (the whole lattice is used)")
+        if seed is None:
+            seed = int(np.random.randint(0, 2 ** 31 - 1))
+        dedup = option(variant, "eliminate_duplicates")
+        return MOEADZL2007(
+            evaluator, num_genes=space.num_genes, alphabet=space.alphabet,
+            objective_names=common["objectives"], objective_senses=list(evaluator.objective_senses),
+            divisions=int(variant["weight_divisions"]),
+            neighbourhood_size=int(variant["neighbourhood_size"]),
+            crossover_rate=float(variant["crossover_rate"]), mutation_rate=float(variant["mutation_rate"]),
+            num_generations=gens, seed=seed, normalization=variant["normalization"],
+            replacement=variant["replacement"], eliminate_duplicates=dedup,
+            duplicate_retry_limit=option(variant, "duplicate_retry_limit"))
+
+    if algo == "moead":
+        from algorithms.ga.moead import MOEAD
+        dedup = option(variant, "eliminate_duplicates")
+        engine = MOEAD(**common, divisions=int(variant["weight_divisions"]),
+                       T=int(variant["neighbourhood_size"]), scalar_method=variant["scalarization"],
+                       normalization=variant["normalization"], replacement=variant["replacement"],
+                       evaluation=variant["evaluation"], eliminate_duplicates=dedup,
+                       duplicate_retry_limit=option(variant, "duplicate_retry_limit"))
+        engine.archive_source = variant["archive_source"]
+        engine.archive_identity = variant["archive_identity"]
+        engine.initialize_ga(
+            population_size=pop, num_generations=gens, max_num_nodes=space.num_genes,
+            fn_list=list(space.alphabet), params_ranges={},      # no continuous genes
+            crossover_rate=float(variant["crossover_rate"]),
+            mutation_rate=float(variant["mutation_rate"]),
+            early_stopping=False, elitism=False, patience=10 ** 9,
+            mutation_strategy=variant["mutation_strategy"],
+        )
+        return engine
+
     if algo in ("nsga2", "nsga3"):
+        dedup = option(variant, "eliminate_duplicates")
         if algo == "nsga2":
-            from algorithms.ga.nsga2 import NSGA2
-            engine = NSGA2(**common)
+            from algorithms.ga.nsga2 import NSGA2 as cls
+            extra = {}
         else:
-            from algorithms.ga.nsga3 import NSGA3
-            engine = NSGA3(ref_divisions=variant["ref_divisions"], **common)
+            from algorithms.ga.nsga3 import NSGA3 as cls
+            extra = {"ref_divisions": variant["ref_divisions"]}
+        if dedup:
+            from benchmarks.dedup import dedup_class
+            cls = dedup_class(cls)
+        engine = cls(**extra, **common)
         engine.initialize_ga(
             population_size=pop, num_generations=gens, max_num_nodes=space.num_genes,
             fn_list=list(space.alphabet), params_ranges={},      # no continuous genes
@@ -265,11 +387,17 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
         engine.archive_identity = variant["archive_identity"]
         if algo == "nsga3":
             engine.intercept_fallback = option(variant, "intercept_fallback")
+        if dedup:
+            engine.setup_duplicate_elimination(option(variant, "duplicate_retry_limit"))
         return engine
 
     # ---- MOQNAS ----
     from algorithms.qnas.moqnas import MOQNAS
     freeze = bool(variant["freeze_pmf"])
+    dedup = option(variant, "eliminate_duplicates")
+    if dedup:
+        from benchmarks.dedup import dedup_class
+        MOQNAS = dedup_class(MOQNAS)
     engine = MOQNAS(**common)
     engine.initialize_moqnas(
         num_quantum_ind=int(variant["num_quantum_ind"]), repetition=int(variant["repetition"]),
@@ -308,7 +436,10 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
     engine.archive_source = variant["archive_source"]
     engine.archive_identity = variant["archive_identity"]
     from benchmarks.geometry import install
-    install(engine, option(variant, "ref_dir_geometry"), option(variant, "ref_dir_rotation"), seed)
+    install(engine, option(variant, "ref_dir_geometry"), option(variant, "ref_dir_rotation"), seed,
+            ref_dir_count=option(variant, "ref_dir_count"))
+    if dedup:
+        engine.setup_duplicate_elimination(option(variant, "duplicate_retry_limit"))
     return engine
 
 
@@ -322,6 +453,45 @@ def effective_parameters(engine) -> dict:
     if name == "RandomSearch":
         return {"algorithm": "random_search", "population_size": engine.batch_size,
                 "num_batches": engine.num_batches, "evaluation_budget": engine.batch_size * engine.num_batches}
+    if name == "MOEAD":
+        eff = {
+            "algorithm": "moead", "population_size": int(engine.population_size),
+            "num_generations": int(engine.num_generations),
+            "evaluation_budget": int(engine.population_size) * int(engine.num_generations),
+            "weight_divisions": int(engine.divisions),
+            "weight_vectors": engine.weights.round(6).tolist(),
+            "weights_sum_to_one": bool(np.allclose(engine.weights.sum(1), 1)),
+            "neighbourhood_size": int(engine.T), "neighbourhoods": engine.neighbors.tolist(),
+            "scalarization": engine.scalar_method, "normalization": engine.normalization,
+            "replacement": engine.replacement, "evaluation": engine.evaluation,
+            "crossover_rate": float(engine.crossover_rate), "mutation_rate": float(engine.mutation_rate),
+            "mutation_strategy": engine.mutation_strategy,
+            "continuous_genes": int(engine.pop_params.shape[1]),
+            "archive_source": engine.archive_source, "archive_identity": engine.archive_identity,
+        }
+        if engine.eliminate_duplicates:
+            eff["eliminate_duplicates"] = True
+            eff["duplicate_retry_limit"] = int(engine.duplicate_retry_limit)
+        return eff
+    if name == "MOEADZL2007":
+        core = engine.core
+        eff = {
+            "algorithm": "moead_zl2007", "population_size": int(core.N),
+            "num_generations": int(engine.num_generations),
+            "evaluation_budget": int(core.N) * (int(engine.num_generations) + 1),
+            "weight_divisions": int(core.divisions),
+            "weight_vectors": core.W.round(6).tolist(), "weights_sum_to_one": bool(np.allclose(core.W.sum(1), 1)),
+            "neighbourhood_size": int(core.T), "neighbourhoods": core.B.tolist(),
+            "scalarization": "tchebycheff", "normalization": core.normalization,
+            "replacement": core.replacement,
+            "crossover_rate": float(engine.ops.crossover_rate), "mutation_rate": float(engine.ops.mutation_rate),
+            "seed": int(engine.seed), "continuous_genes": 0,
+            "archive_source": "evaluated", "archive_identity": "genotype",
+        }
+        if core.eliminate_duplicates:
+            eff["eliminate_duplicates"] = True
+            eff["duplicate_retry_limit"] = int(core.duplicate_retry_limit)
+        return eff
     if name in ("NSGA2", "NSGA3"):
         eff = {
             "algorithm": name.lower(), "population_size": int(engine.population_size),
@@ -336,11 +506,14 @@ def effective_parameters(engine) -> dict:
         if name == "NSGA3":
             eff["ref_divisions"] = engine.ref_divisions
             eff["intercept_fallback"] = engine.intercept_fallback
+        if getattr(engine, "eliminate_duplicates", False):   # only reported when active
+            eff["eliminate_duplicates"] = True
+            eff["duplicate_retry_limit"] = int(engine.duplicate_retry_limit)
         return eff
 
     qn, helper = engine.qpop_net, engine.qpop_net.moea_helper
     probs = qn.probabilities
-    return {
+    eff = {
         "algorithm": "moqnas",
         "num_quantum_ind": int(qn.num_ind), "repetition": int(qn.repetition),
         "population_size": int(engine.pop_size), "max_generations": int(engine.max_generations),
@@ -388,6 +561,12 @@ def effective_parameters(engine) -> dict:
         "penalize_number": engine.penalize_number, "early_stopping": bool(engine.early_stopping),
         "archive_source": engine.archive_source, "archive_identity": engine.archive_identity,
     }
+    if getattr(engine, "eliminate_duplicates", False):       # only reported when active
+        eff["eliminate_duplicates"] = True
+        eff["duplicate_retry_limit"] = int(engine.duplicate_retry_limit)
+    if getattr(engine, "ref_dir_count", None) is not None:   # only reported when active
+        eff["ref_dir_count"] = int(engine.ref_dir_count)
+    return eff
 
 
 def verify_effective(variant: dict, effective: dict, budget: int) -> list:
@@ -405,11 +584,28 @@ def verify_effective(variant: dict, effective: dict, budget: int) -> list:
     check("archive_source", variant["archive_source"], effective["archive_source"])
     check("archive_identity", variant["archive_identity"], effective["archive_identity"])
     check("continuous_genes", 0, effective["continuous_genes"])
+    if algo in ("moead", "moead_zl2007"):
+        keys = ("population_size", "weight_divisions", "neighbourhood_size", "normalization",
+                "replacement", "crossover_rate", "mutation_rate")
+        if algo == "moead":
+            keys += ("scalarization", "evaluation", "mutation_strategy")
+        for key in keys:
+            check(key, variant[key], effective[key])
+        check("weights_sum_to_one", True, effective["weights_sum_to_one"])
+        check("eliminate_duplicates", option(variant, "eliminate_duplicates"),
+              effective.get("eliminate_duplicates", False))
+        check("duplicate_retry_limit", option(variant, "duplicate_retry_limit"),
+              effective.get("duplicate_retry_limit"))
+        return bad
     if algo in ("nsga2", "nsga3"):
         for key in ("crossover_rate", "mutation_rate", "mutation_strategy", "elitism"):
             check(key, variant[key], effective[key])
         if algo == "nsga3":
             check("intercept_fallback", option(variant, "intercept_fallback"), effective["intercept_fallback"])
+        check("eliminate_duplicates", option(variant, "eliminate_duplicates"),
+              effective.get("eliminate_duplicates", False))
+        check("duplicate_retry_limit", option(variant, "duplicate_retry_limit"),
+              effective.get("duplicate_retry_limit"))
         return bad
 
     for key in ("num_quantum_ind", "repetition", "elite_mode", "k_elites", "pool_factor",
@@ -419,6 +615,13 @@ def verify_effective(variant: dict, effective: dict, budget: int) -> list:
         check(key, variant[key], effective[key])
     for key in ("ref_dir_geometry", "ref_dir_rotation"):
         check(key, option(variant, key), effective[key])
+    check("ref_dir_count", option(variant, "ref_dir_count"), effective.get("ref_dir_count"))
+    nd = option(variant, "ref_dir_count") or int(variant["num_quantum_ind"])
+    check("number of reference directions", nd, len(effective["reference_directions"]))
+    check("individual_to_direction", [i % nd for i in range(int(variant["num_quantum_ind"]))],
+          effective["individual_to_direction"])
+    check("eliminate_duplicates", option(variant, "eliminate_duplicates"), effective.get("eliminate_duplicates", False))
+    check("duplicate_retry_limit", option(variant, "duplicate_retry_limit"), effective.get("duplicate_retry_limit"))
     if variant["freeze_pmf"]:
         check("pmf_updates_scheduled (freeze_pmf)", 0, effective["pmf_updates_scheduled"])
     else:

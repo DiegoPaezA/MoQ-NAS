@@ -1,0 +1,5 @@
+# Stage X1: NSGA-II baseline with duplicate elimination against the whole evaluation history
+# (benchmarks/dedup.py). Identical to nsga2.yaml otherwise; at most 50 mating rounds per generation.
+{name: nsga2_dedup, algorithm: nsga2, population_size: 20, crossover_rate: 0.9, mutation_rate: 0.05,
+  mutation_strategy: standard, elitism: false, archive_source: evaluated, archive_identity: genotype,
+  eliminate_duplicates: true, duplicate_retry_limit: 50}

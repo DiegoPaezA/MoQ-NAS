@@ -1,0 +1,88 @@
+# Stage X1 (docs/reviews/moqnas_comprehensive_scientific_review.md, C1/X1): dual budget protocol and a
+# fair NSGA-II/III comparison. FROZEN before execution (2026-11-15). No change of the MOQNAS method:
+# every MOQNAS run is either reused from stages 2/3 or re-run with the identical configuration.
+# Exploratory seeds 1-10 only; seeds 1001-1030, tss_c100_*, tss_in16_* and sss_* stay reserved.
+name: x1_dual_budget
+instances:                                  # development instances, TSS CIFAR-10 (validation accuracy)
+  T-2b: tss_c10_acc_edgegpu                 # M=2
+  T-3:  tss_c10_acc_flops_edgegpu           # M=3
+  T-4:  tss_c10_acc_flops_edgegpu_pixel3    # M=4
+seeds: 1-10
+
+# ---- arms (6) and controls (2); horizon 2000 requests, the historical B_sol protocol ----
+arms:
+  A1: {variant: nsga2,              source: reused stage2}
+  A2: {variant: nsga3_finite,       source: reused stage2}
+  A3: {variant: nsga2_dedup,        source: new}
+  A4: {variant: nsga3_finite_dedup, source: new}
+  A5: {variant: moqnas_topk_directed_noxover, code: E3, source: reused stage2}
+  A6:                                         # E6 with the best stage-3 geometry; G2 is not defined for M=2
+    T-2b: {variant: moqnas_topk_directed_xover,    code: E6-G0, source: reused stage2}
+    T-3:  {variant: moqnas_topk_directed_xover_g2, code: E6-G2, source: reused stage3}
+    T-4:  {variant: moqnas_topk_directed_xover_g2, code: E6-G2, source: reused stage3}
+controls:
+  C1: {variant: random_search,         source: reused stage2}
+  C2: {variant: moqnas_frozen_noxover, code: E0, source: reused stage2}
+
+# ---- one run serves both currencies ----
+# B_sol at R requests = the first R requests of a run with horizon 2000.
+# B_dist at U = the requests up to the U-th distinct architecture of the same run (repeats free).
+# This is exact because every engine is causal and the horizon is the same (verified below and in
+# tests/benchmarks/test_budget_and_dedup.py::DistinctBudgetRuns).
+budgets:
+  B_sol_requests: [100, 250, 500, 1000, 2000]
+  B_dist_distinct: [100, 250, 500, 1000]
+  unreached_rule: >-
+    a (arm, instance, U) cell is reported as reached k/10; a contrast at U is only computed when both
+    arms reach U in 10/10 seeds; otherwise it is reported as "not reached", never imputed.
+
+# ---- sensitivity: MOQNAS schedule horizon under B_dist (new runs) ----
+# MOQNAS schedules (mu, eta) depend on the horizon; NSGA and RS do not. A5 and A6 are run again with a
+# horizon matched to U=1000 (B_dist protocol: distinct_budget 1000, request cap = horizon = 1200).
+sensitivity:
+  S5: {arm: A5, protocol_suffix: __dist1000_cap1200}
+  S6: {arm: A6, protocol_suffix: __dist1000_cap1200}
+
+# ---- verification (not data) ----
+verification:
+  V1: re-run seed 1 of every reused arm/control (A1 A2 A5 A6 C1 C2) x 3 instances with B_sol; trace must be bit-identical to the historical one
+  V2: run seed 1 of every arm/control x 3 instances with protocol suffix __dist1000_cap2000; trace must equal the prefix of the B_sol trace up to the 1000th distinct architecture (+ < 1 batch)
+
+# ---- metrics ----
+metrics:
+  primary: igd_plus            # to the exact front, normalized with the stored reference (analysis only)
+  secondary: [hv_ratio, front_found]
+  descriptive: [requests_to_reach_U, distinct_at_2000, duplicate_fraction, dedup_forced_duplicates]
+
+# ---- planned contrasts (two-sided Mann-Whitney U, Vargha-Delaney A12, bootstrap CI of the median
+#      difference; Holm within each family and metric). Non-significance is not equivalence. ----
+contrasts:
+  F1_main_B_dist:               # does MOQNAS beat strong NSGA baselines per distinct architecture?
+    pairs: [A6:A3, A6:A4, A5:A3, A5:A4]
+    at: {B_dist: [250, 500, 1000]}
+    instances: [T-2b, T-3, T-4]
+  F2_baseline_strength:         # does duplicate elimination change the baselines?
+    pairs: [A3:A1, A4:A2]
+    at: {B_dist: [250, 500], B_sol: [2000]}
+    instances: [T-2b, T-3, T-4]
+  F3_historical_claim_B_sol:    # the stage 2-3 claim at 2000 requests, against old and new baselines
+    pairs: [A6:A1, A6:A2, A6:A3, A6:A4]
+    at: {B_sol: [500, 2000]}
+    instances: [T-2b, T-3, T-4]
+  F4_learning_control:          # PMF learning per distinct architecture (context, not a new claim)
+    pairs: [A5:C2, A5:C1, A6:C1]
+    at: {B_dist: [250, 500, 1000]}
+    instances: [T-2b, T-3, T-4]
+  F5_horizon_sensitivity:       # does the 2000-request horizon handicap MOQNAS under B_dist?
+    pairs: [S5:A5, S6:A6]
+    at: {B_dist: [250, 500, 1000]}
+    instances: [T-2b, T-3, T-4]
+
+runs:
+  reused: 180                   # (A1 A2 A5 A6 C1 C2) x 3 x 10
+  new: 120                      # (A3 A4) x 3 x 10 + (S5 S6) x 3 x 10
+  verification: 42              # V1 18 + V2 24
+out: data/benchmarks/runs/x1
+reserved:
+  seeds: 1001-1030
+  protocols: [tss_c100_*, tss_in16_*, sss_*]

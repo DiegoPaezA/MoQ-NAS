@@ -1,0 +1,67 @@
+# Stage X2 (approved after X1): intensity of the PMF update, without crossover. FROZEN before execution
+# (2026-11-15). Only configuration changes of E3; no code change of MOQNAS. Budget currency: B_dist primary
+# (U = 100/250/500/1000 distinct architectures, repeats free), B_sol kept for traceability. All runs use the
+# 2000-request horizon (X1 F5: no horizon effect; B_dist = prefix of the trace, verified in X1 V2).
+# Exploratory seeds 1-10 only; seeds 1001-1030, tss_c100_*, tss_in16_* and sss_* stay reserved.
+name: x2_learning_rate
+instances:
+  T-2b: tss_c10_acc_edgegpu
+  T-3:  tss_c10_acc_flops_edgegpu
+  T-4:  tss_c10_acc_flops_edgegpu_pixel3
+seeds: 1-10
+
+# What each factor is in the engine (algorithms/qnas/population.py::update_quantum, read-only):
+#   step      bump = iota * mu * q_max per selected (individual, gene); mu = 0.07 * c * cosine(1 -> 0.8);
+#             iota ~ U(0,1) drawn once per generation (shared with nothing else when crossover is off);
+#             the winner is capped at max_prob 0.9 -> for c >= 8 one update often saturates.
+#   frequency update_quantum_gen = 1 (every generation) x eta = P(an (individual, gene) is updated);
+#             eta = cyclic cosine 0.25 -> 0.10 -> 0.25 (mean 0.175); eta1 arm: eta = 1.
+#   memory    no explicit parameter: the PMF is the accumulator (a larger step = shorter memory), and the
+#             targets come from the cumulative archive front (top-K = 5 per direction). Step and memory
+#             cannot be separated without a code change (roadmap 4B); X2 does not try.
+arms:
+  L1:  {variant: moqnas_topk_directed_noxover,      code: E3 (c=1), source: reused stage2}
+  L4:  {variant: moqnas_topk_directed_noxover_c4,   source: new}
+  L8:  {variant: moqnas_topk_directed_noxover_c8,   source: new}
+  L16: {variant: moqnas_topk_directed_noxover_c16,  source: new}
+  LE:  {variant: moqnas_topk_directed_noxover_eta1, code: c=1, eta=1, source: new}
+controls:
+  E0:  {variant: moqnas_frozen_noxover,  source: reused stage2}
+  RS:  {variant: random_search,          source: reused stage2}
+  N3D: {variant: nsga3_finite_dedup,     source: reused x1}      # main external baseline (X1 decision)
+neutral:                                  # objectives i.i.d. U(0,1): any concentration is drift
+  L1n:  {variant: moqnas_topk_directed_noxover,      source: reused stage2}
+  L4n:  {variant: moqnas_topk_directed_noxover_c4,   source: new}
+  L8n:  {variant: moqnas_topk_directed_noxover_c8,   source: new}
+  L16n: {variant: moqnas_topk_directed_noxover_c16,  source: new}
+  LEn:  {variant: moqnas_topk_directed_noxover_eta1, source: new}
+
+metrics:
+  quality: {primary: igd_plus, secondary: [hv_ratio, front_found], at_B_dist: [100, 250, 500, 1000], at_B_sol: [2000]}
+  learning_speed: [front_mass_ratio at generations 10/25/50/99, gen_half_front_mass_gain, empirical TV step per generation]
+  novelty: [requests_to_U, distinct_total, duplicate_fraction]
+  drift (neutral arms): [entropy_last, share_rows_maxp_gt_0p8_last, front_mass_ratio_last, distinct_total]
+
+# Pre-declared rules (X1 section 8). Holm within each family and metric; Mann-Whitney two-sided; A12.
+contrasts:
+  G1_learning_vs_RS:     {pairs: [L1:RS, L4:RS, L8:RS, L16:RS, LE:RS], at: [250, 500, 1000]}
+  G2_step_vs_E3:         {pairs: [L4:L1, L8:L1, L16:L1, LE:L1], at: [250, 500, 1000]}
+  G3_gap_to_NSGA3dedup:  {pairs: [L1:N3D, L4:N3D, L8:N3D, L16:N3D, LE:N3D], at: [500, 1000]}
+  G4_learning_vs_frozen: {pairs: [L1:E0, L4:E0, L8:E0, L16:E0, LE:E0], at: [500]}
+  G5_drift_neutral:      {pairs: [L4n:L1n, L8n:L1n, L16n:L1n, LEn:L1n],
+                          metrics: [entropy_last, share_rows_maxp_gt_0p8_last, distinct_total]}
+decision:
+  premature_fixation: >-
+    a neutral arm with median entropy_last < 0.5 (normalised) or median share_rows_maxp_gt_0p8_last >= 0.25,
+    i.e. drift alone concentrates the PMF; quality gains of its non-neutral twin are then not attributed
+    to learning.
+  success_a: >-
+    some arm is better than RS in IGD+ at U=500 (G1, Holm < 0.05) in >= 2 of 3 instances, is better than L1
+    (G2) in >= 2 of 3 instances at U=500 or U=1000, and does not show premature fixation.
+  success_b: the gap of IGD+ to N3D at U=500/1000 is reduced relative to L1 (reported as a ratio; no superiority required).
+  discard: >-
+    no arm better than L1 at U=500 in any instance and none better than RS at U=500 in >= 2 instances -> the
+    step is not the main cause; next block = PMF-guided exploitation (review C4/X5).
+runs: {reused: 150, new: 240}              # reused: (L1 E0 RS N3D L1n) x 3 x 10; new: (L4 L8 L16 LE) x 3 x 10, same x neutral
+out: data/benchmarks/runs/x2
+reserved: {seeds: 1001-1030, protocols: [tss_c100_*, tss_in16_*, sss_*]}

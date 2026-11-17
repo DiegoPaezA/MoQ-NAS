@@ -1,0 +1,20 @@
+# Stage X1, B_dist version of tss_c10_acc_flops_edgegpu.yaml: at most 1000 distinct architectures; repeated
+# requests are served by the cache and free; request cap and engine horizon = 2000.
+# cap 2000 = same horizon as the B_sol runs (verification of prefix equivalence).
+name: tss_c10_acc_flops_edgegpu__dist1000_cap2000
+source: own (exact_front); internal problem, not equivalent to any published formulation
+space: nats_tss
+table: data/benchmarks/tables/nats_tss.npz
+objectives:
+- name: val_accuracy
+  column: cifar10_valid__hp200__x_valid_acc
+- name: flops_m
+  column: cifar10_valid__flops
+- name: inference_edgegpu_ms
+  column: hw_cifar10__edgegpu_latency
+report_columns:
+  test_accuracy: cifar10__hp200__ori_test_acc
+budget: 2000
+allow_test_in_search: false
+budget_currency: distinct
+distinct_budget: 1000

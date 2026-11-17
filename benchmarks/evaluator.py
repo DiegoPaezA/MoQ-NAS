@@ -9,6 +9,17 @@ evaluator, but every value is read from a :class:`BenchmarkTable`.
 - It does not touch the global random generators.
 - A missing value is an explicit error, never a silent 0.0.
 - Every request is counted and traced, repeated architectures included.
+
+Budget currencies (stage X1). With ``distinct_budget=None`` (default, the
+historical contract ``B_sol``) the run is bounded by the engine horizon, i.e.
+by the number of evaluation requests. With ``distinct_budget=U`` (``B_dist``)
+a repeated architecture is served from the cache of earlier requests and is
+not charged: only distinct architectures consume budget. The evaluator then
+refuses (``BudgetExhausted``) the first batch requested once ``U`` distinct
+architectures have been evaluated, or a batch that would exceed
+``request_cap`` requests. The batch that crosses ``U`` is completed, so the
+trace may overshoot ``U`` by less than one batch; indicators at ``U`` are
+computed on the first ``U`` distinct architectures of the trace.
 """
 import hashlib
 import json
@@ -17,6 +28,10 @@ import os
 import numpy as np
 
 from settings import CFG_OBJ_PATH
+
+
+class BudgetExhausted(Exception):
+    """Raised by the evaluator when a B_dist run has used its budget or request cap."""
 
 
 def objective_sense(name: str, objectives_info: dict) -> str:
@@ -48,10 +63,13 @@ class BenchmarkEvaluator:
             Control for the diagnostics: what the search does when the
             objectives carry no information.
         trace_path: if given, the trace is rewritten there after every call.
+        distinct_budget: None (B_sol, historical) or the number of distinct
+            architectures a B_dist run may evaluate.
+        request_cap: B_dist only: maximum number of requests (repeats included).
     """
 
     def __init__(self, table, space, objectives, allow_test_in_search=False,
-                 neutral_seed=None, trace_path=None):
+                 neutral_seed=None, trace_path=None, distinct_budget=None, request_cap=None):
         if not objectives:
             raise ValueError("at least one objective is required")
         self.table = table
@@ -87,6 +105,18 @@ class BenchmarkEvaluator:
         self.trace_path = trace_path
         self._trace = []        # (eval_no, generation, position, row, *values)
         self.num_requests = 0
+        if distinct_budget is None:
+            if request_cap is not None:
+                raise ValueError("request_cap only applies with a distinct_budget (B_dist)")
+        else:
+            if int(distinct_budget) <= 0 or request_cap is None or int(request_cap) < int(distinct_budget):
+                raise ValueError("B_dist needs distinct_budget > 0 and request_cap >= distinct_budget")
+            if neutral_seed is not None:
+                raise ValueError("neutral objectives are not defined for B_dist runs")
+        self.distinct_budget = None if distinct_budget is None else int(distinct_budget)
+        self.request_cap = None if request_cap is None else int(request_cap)
+        self._seen_rows = set()
+        self.exhausted = None   # None | "distinct_budget" | "request_cap"
 
     # ---- identity of the evaluation ----
 
@@ -104,6 +134,15 @@ class BenchmarkEvaluator:
     # ---- eval_func contract ----
 
     def __call__(self, decoded_params, decoded_nets, generation=None):
+        if self.distinct_budget is not None:
+            if len(self._seen_rows) >= self.distinct_budget:
+                self.exhausted = "distinct_budget"
+                raise BudgetExhausted(f"{len(self._seen_rows)} distinct architectures evaluated "
+                                      f"(budget {self.distinct_budget})")
+            if self.num_requests + len(decoded_nets) > self.request_cap:
+                self.exhausted = "request_cap"
+                raise BudgetExhausted(f"request cap {self.request_cap} reached with "
+                                      f"{len(self._seen_rows)} distinct architectures")
         results = {}
         gen = -1 if generation is None else int(generation)
         for position, (params, names) in enumerate(zip(decoded_params, decoded_nets)):
@@ -122,6 +161,7 @@ class BenchmarkEvaluator:
             candidate_id = params.get("candidate_id", position)
             results[candidate_id] = {n: float(v) for n, v in zip(self.objective_names, values)}
             self._trace.append((self.num_requests, gen, position, row) + tuple(float(v) for v in values))
+            self._seen_rows.add(row)
             self.num_requests += 1
         if self.trace_path:
             self.save_trace(self.trace_path)
@@ -146,13 +186,19 @@ class BenchmarkEvaluator:
     def counters(self) -> dict:
         rows = [t[3] for t in self._trace]
         unique = len(set(rows))
-        return {
+        out = {
             "evaluation_requests": self.num_requests,
             "unique_architectures": unique,
             "repeated_requests": self.num_requests - unique,
             "table_lookups": self.num_requests,
             "invalid_candidates": 0,
         }
+        if self.distinct_budget is not None:   # B_dist only: B_sol counters stay as before
+            out.update(budget_currency="distinct", distinct_budget=self.distinct_budget,
+                       request_cap=self.request_cap,
+                       distinct_budget_reached=unique >= self.distinct_budget,
+                       stopped_by=self.exhausted)
+        return out
 
     def save_trace(self, path: str) -> None:
         t = self.trace()
@@ -179,6 +225,7 @@ class BenchmarkEvaluator:
             for e, g, p, r, o in zip(*cols, objs)
         ]
         self.num_requests = len(self._trace)
+        self._seen_rows = {t[3] for t in self._trace}
         if self._trace and [t[0] for t in self._trace] != list(range(self.num_requests)):
             raise RuntimeError("trace is not contiguous after truncation")
         return self.num_requests

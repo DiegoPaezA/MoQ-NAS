@@ -1,0 +1,5 @@
+# Stage X1: nsga3_finite with duplicate elimination against the whole evaluation history
+# (benchmarks/dedup.py). Identical to nsga3_finite.yaml otherwise; at most 50 mating rounds per generation.
+{name: nsga3_finite_dedup, algorithm: nsga3, population_size: 20, crossover_rate: 0.9, mutation_rate: 0.05,
+  mutation_strategy: standard, elitism: false, archive_source: evaluated, archive_identity: genotype,
+  ref_divisions: null, intercept_fallback: finite, eliminate_duplicates: true, duplicate_retry_limit: 50}

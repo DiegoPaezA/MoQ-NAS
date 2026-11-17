@@ -62,21 +62,32 @@ class SchemaAndEffectiveParameters(unittest.TestCase):
     def setUpClass(cls):
         cls.ws = Workspace(budget=200)
         cls.ev = BenchmarkEvaluator(cls.ws.table, NATS_TSS, cls.ws.protocol["objectives"])
+        # The G1/G2 direction geometries are defined for three objectives only.
+        cls.ev3 = BenchmarkEvaluator(cls.ws.table, NATS_TSS, cls.ws.protocol["objectives"]
+                                     + [{"name": "params", "column": "params"}])
 
     @classmethod
     def tearDownClass(cls):
         cls.ws.cleanup()
 
+    # Fixed run seed: only ``ref_dir_rotation: seed`` reads it, and 2 gives a non-zero rotation.
+    SEED = 2
+
     def build(self, name, **over):
         v = V.load_yaml(os.path.join(VARIANTS_DIR, name + ".yaml"))
         v.update(over)
-        return v, V.build_engine(v, NATS_TSS, self.ev, os.path.join(self.ws.dir, name), 200)
+        ev = self.ev3 if v.get("ref_dir_geometry", "engine") != "engine" else self.ev
+        return v, V.build_engine(v, NATS_TSS, ev, os.path.join(self.ws.dir, name), 200,
+                                 seed=self.SEED)
 
     def test_every_shipped_config_validates(self):
         for p in glob.glob(os.path.join(ROOT, "benchmark_configs", "protocols", "*.yaml")):
             V.validate_protocol(V.load_yaml(p))
         for p in glob.glob(os.path.join(VARIANTS_DIR, "*.yaml")):
-            V.validate_variant(V.load_yaml(p))
+            v = V.load_yaml(p)
+            if str(v.get("algorithm", "")).startswith("external_"):
+                continue                  # original code run through an adapter (tests/benchmarks/test_stageA_competitive.py)
+            V.validate_variant(v)
 
     def test_missing_or_unknown_keys_are_rejected(self):
         v = V.load_yaml(os.path.join(VARIANTS_DIR, "moqnas_topk_directed_xover.yaml"))
@@ -88,6 +99,8 @@ class SchemaAndEffectiveParameters(unittest.TestCase):
     def test_effective_parameters_match_every_variant(self):
         for p in sorted(glob.glob(os.path.join(VARIANTS_DIR, "*.yaml"))):
             name = os.path.basename(p)[:-5]
+            if str(V.load_yaml(p).get("algorithm", "")).startswith("external_"):
+                continue                  # not built by this engine
             v, eng = self.build(name)
             eff = V.effective_parameters(eng)
             self.assertEqual(V.verify_effective(v, eff, 200), [], name)

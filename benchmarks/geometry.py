@@ -127,17 +127,41 @@ def rotation_for(rotation: str, seed, M: int) -> int:
     raise ValueError(f"ref_dir_rotation={rotation!r}; expected one of {ROTATIONS}")
 
 
-def install(engine, geometry: str, rotation: str = "none", seed=None) -> dict:
-    """Replace the directions of a built MOQNAS engine. Returns what was installed."""
+def validate_ref_dir_count(count, num_quantum_ind: int) -> None:
+    """Stage 3A.4: ``ref_dir_count`` is None (= Nq, original) or an Nd with 1 <= Nd <= Nq and Nq % Nd == 0."""
+    if count is None:
+        return
+    if isinstance(count, bool) or not isinstance(count, int):
+        raise ValueError(f"ref_dir_count must be null or an integer, got {count!r}")
+    if not 1 <= count <= num_quantum_ind or num_quantum_ind % count:
+        raise ValueError(f"ref_dir_count={count} needs 1 <= Nd <= Nq and Nd dividing Nq (Nq={num_quantum_ind}), "
+                         "so that every direction gets the same number of quantum individuals")
+
+
+def install(engine, geometry: str, rotation: str = "none", seed=None, ref_dir_count=None) -> dict:
+    """Replace the directions of a built MOQNAS engine. Returns what was installed.
+
+    ``ref_dir_count`` (stage 3A.4) = Nd < Nq directions shared by the quantum individuals with the engine's own
+    map ``i % Nd`` (individuals ``d, d + Nd, d + 2 Nd, ...`` share direction ``d``). With ``geometry: engine``
+    the Nd directions are the engine's own construction for Nd (``_make_ref_directions(M, Nd)``, local fixed-seed
+    RNG, no global draw). ``None`` installs nothing: the run is the original one.
+    """
     helper = engine.qpop_net.moea_helper
-    M, D = helper.num_objectives, helper._ref_dirs.shape[0]
+    validate_ref_dir_count(ref_dir_count, helper.num_quantum_ind)
+    M = helper.num_objectives
+    D = helper._ref_dirs.shape[0] if ref_dir_count is None else int(ref_dir_count)
     r = rotation_for(rotation, seed, M)
     if geometry != "engine":
         helper._ref_dirs = build(geometry, M, D, r)
+    elif ref_dir_count is not None:
+        helper._ref_dirs = helper._make_ref_directions(M=M, D=D, method=helper.config.ref_dir_method)
+    if geometry != "engine" or ref_dir_count is not None:
         helper._ind_to_dir = np.array([i % D for i in range(helper.num_quantum_ind)], dtype=int)
     engine.ref_dir_geometry, engine.ref_dir_rotation = geometry, rotation
     engine.ref_dir_rotation_shift = r if geometry != "engine" else 0
-    return {"geometry": geometry, "rotation": rotation, "shift": engine.ref_dir_rotation_shift}
+    engine.ref_dir_count = ref_dir_count
+    return {"geometry": geometry, "rotation": rotation, "shift": engine.ref_dir_rotation_shift,
+            "ref_dir_count": ref_dir_count}
 
 
 def report(D) -> dict:

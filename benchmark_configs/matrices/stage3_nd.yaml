@@ -1,0 +1,143 @@
+# Stage 3A.4 (approved 2026-11-16 as a DIAGNOSTIC study after closing 3A.3): number of reference directions Nd with
+# Nq = 20, R = 1 fixed (N = 20), geometry G0, no crossover, original update rule (A1, c = 1). FROZEN 2026-11-16
+# before any 3A.4 run. Source plan: docs/stages/stage3_3A3_3A4_plan.md (rev. b/c) block 2 and
+# docs/stages/stage3_geometry_definitions.md 2.1 (ref_dir_count). Author decisions: Q5R4 (E3) stays the reference;
+# Q20R1 is only the experimental control of this block; B_dist primary; N3D the competitive baseline.
+#
+# Option: ref_dir_count (benchmarks/geometry.py install, benchmark layer): Nd directions built by the engine's own
+# _make_ref_directions(M, Nd) (G0, local fixed-seed RNG, no global draw); assignment = the engine's map
+# individual i -> direction i % Nd, so with Nd = 5 the individuals {d, d+5, d+10, d+15} share direction d and, the
+# elites being deterministic per direction, receive the SAME target q every generation. They can only diverge through
+# their own update masks (which genes are updated) and tie-break noise. Absent/null = Nq: the original run.
+#
+# Adjustments to the planned block 2, and only these:
+#  * dual budget as in 3A.3 (B_dist U = 250/500/1000 primary; B_sol 2000 requests secondary); N3D added.
+#  * only G0: G2*/G3 stay out (author: no new geometries in this block); the plan's "geometry chosen in block 1"
+#    is G0 (3A.3 ran only G0). 8 planned cells -> 4.
+#  * neutral twins for D5 AND D10 (plan: D5 only); D20 and Q5R4 neutrals reused.
+#  * "Q5R4 with Nd = 10, 20" is not defined (Nd <= Nq = 5): Q5R4 enters only with its own Nd = 5 (F4b control).
+#  * T-3 and T-4 only, as planned (T-2b not run: its D20 cell is the engine's Dirichlet fallback).
+#  * new indicators for the replication question (within-direction, cross-seed reference), defined below.
+name: stage3_nd
+instances:
+  T-3: tss_c10_acc_flops_edgegpu
+  T-4: tss_c10_acc_flops_edgegpu_pixel3
+seeds: 1-10
+configs:                                     # all N = 20 per generation, 99 updates per PMF, K = 5 elites per PMF
+  Q5R4: {variant: moqnas_topk_directed_noxover,           source: reused stage2}     # Nq 5,  R 4, Nd 5  (= E3)
+  D5:   {variant: moqnas_topk_directed_noxover_q20r1_nd5,  source: new}               # Nq 20, R 1, Nd 5
+  D10:  {variant: moqnas_topk_directed_noxover_q20r1_nd10, source: new}               # Nq 20, R 1, Nd 10
+  D20:  {variant: moqnas_topk_directed_noxover_q20r1,      source: reused stage3_nq}  # Nq 20, R 1, Nd 20 (= Q20R1)
+controls:
+  E0:  {variant: moqnas_frozen_noxover, source: reused stage2}
+  RS:  {variant: random_search,         source: reused stage2}
+  N3D: {variant: nsga3_finite_dedup,    source: reused x1}
+neutral:                                     # objectives i.i.d. U(0,1)
+  Q5R4n: {variant: moqnas_topk_directed_noxover,           source: reused stage2}
+  D5n:   {variant: moqnas_topk_directed_noxover_q20r1_nd5,  source: new}
+  D10n:  {variant: moqnas_topk_directed_noxover_q20r1_nd10, source: new}
+  D20n:  {variant: moqnas_topk_directed_noxover_q20r1,      source: reused stage3_nq}
+runs: {new: 80, reused: 160}                 # new: 2 configs x 2 instances x 10 seeds x (signal, neutral)
+out: data/benchmarks/runs/stage3_nd
+reserved: {seeds: 1001-1030, protocols: [tss_c100_*, tss_in16_*, sss_*]}
+
+verification:                                # before analysing results
+  - D5/D10 differ from Q20R1 only in ref_dir_count; effective Nq = 20, R = 1, Nd = 5/10, map i % Nd, balanced
+  - D5 directions = Q5R4 directions (same G0 set), so F4b isolates the number of PMFs per direction
+  - ref_dir_count null and = Nq reproduce the original run bit for bit (Q20R1 and Q5R4); default run_meta unchanged
+  - PMFs sharing a direction receive the same elites in every generation (expected with the original rule)
+  - 99 updates per PMF; status ok; 2000 requests; crash + resume identical; resume with another Nd refused
+  - Q20R1 (D20) re-executed with the current code = stage3_nq bit for bit (trace and PMFs), T-3 and T-4, signal
+    and neutral, 2 seeds each
+
+# Offline indicators (front, regions and normalisation never enter the search). P_k = PMF k (L genes x F ops);
+# JSD(a, b) = mean over genes of the per-gene Jensen-Shannon divergence (base 2) at generation X (25, 99).
+metrics:
+  quality_B_dist: "[igd_plus, hv_ratio, front_found] at U = 250/500/1000 (efficiency per distinct architecture)"
+  quality_B_sol: "[igd_plus_sol2000, hv_ratio_sol2000, front_found_sol2000]"
+  coverage: "recall_acc_axis_1000, regions_uncovered_1000 (stage-3 fixed partition)"
+  efficiency: "[requests_to_1000, duplicate_fraction]"
+  learning: "front_mass_ratio_gX (mixture mass on the exact front / uniform)"
+  multimodality_mass: "regions_mass_gt1_gX (fixed regions whose mixture mass exceeds the uniform mass)"
+  modes: >-
+    distinct_modes_g99 (distinct argmax genotypes among the 20 PMFs; descriptive only, NOT evidence of useful
+    multimodality); modes_on_front_g99 = distinct argmax genotypes that are exact-front architectures;
+    mode_regions_g99 = fixed front regions that contain at least one argmax genotype
+  replication_within_direction: >-
+    jsd_within_dir_gX = mean JSD over pairs of PMFs of the same run sharing a direction (D5, D10 only);
+    jsd_between_dir_gX = mean JSD over pairs with different directions (all cells);
+    jsd_cross_seed_dir_gX = mean JSD between PMFs with the SAME direction in seed s and in seed s' = s+1 (10 -> 1),
+    i.e. two independent learners of the same direction (all cells);
+    rep_ratio_gX = jsd_within_dir_gX / jsd_cross_seed_dir_gX of the same seed (1 = as different as independent
+    runs; 0 = identical copies); within_modes_frac_g99 = mean over directions of (distinct argmax genotypes in the
+    group - 1) / (group size - 1); within_hamming_g99 = mean fraction of genes whose argmax differs, same-direction pairs
+  specialization: >-
+    spec_log_ratio_gX as 3A.3 (own vs alien over the run's own directions; comparable only at equal Nd:
+    D5 vs Q5R4); spec5_log_ratio_gX = the same with the 5 fixed G0 directions of Q5R4 for every cell (own = the
+    fixed direction at the smallest angle from the PMF's direction, first on ties), comparable across Nd
+  target_redundancy: >-
+    elite_jaccard_between_mean = mean over generations 1-99 and pairs of DISTINCT directions of the Jaccard index of
+    their K = 5 elite genotype sets; elite_jaccard_nn_dir = same for each direction's angular nearest neighbour;
+    elite_jaccard_within = same for pairs of PMFs sharing a direction (verification: 1 by construction)
+
+contrasts:                                   # Mann-Whitney two-sided, A12, bootstrap CI; Holm within family and metric
+  F4_nd_quality:  {pairs: [D5:D20, D10:D20, D5:D10], at: [250, 500, 1000], metrics: [igd_plus, hv_ratio, front_found]}
+  F4_nd_bsol:     {pairs: [D5:D20, D10:D20, D5:D10], metrics: [igd_plus_sol2000, hv_ratio_sol2000]}
+  F4_nd_coverage: {pairs: [D5:D20, D10:D20],
+                   metrics: [recall_acc_axis_1000, regions_uncovered_1000, front_mass_ratio_g25, front_mass_ratio_g99,
+                             regions_mass_gt1_g25, regions_mass_gt1_g99]}
+  F4_nd_structure: {pairs: [D5:D20, D10:D20],
+                    metrics: [spec5_log_ratio_g99, jsd_between_dir_g99, elite_jaccard_between_mean,
+                              elite_jaccard_nn_dir, distinct_modes_g99, modes_on_front_g99, mode_regions_g99]}
+  F4_nd_efficiency: {pairs: [D5:D20, D10:D20], metrics: [duplicate_fraction, requests_to_1000]}
+  F4b_quality:    {pairs: [D5:Q5R4], at: [250, 500, 1000], metrics: [igd_plus, hv_ratio, front_found]}
+  F4b_other:      {pairs: [D5:Q5R4],
+                   metrics: [igd_plus_sol2000, recall_acc_axis_1000, front_mass_ratio_g25, front_mass_ratio_g99,
+                             regions_mass_gt1_g99, spec_log_ratio_g99, spec5_log_ratio_g99, jsd_between_dir_g99,
+                             jsd_cross_seed_dir_g99, elite_jaccard_between_mean, duplicate_fraction]}
+  F5_vs_reference: {pairs: [D5:Q5R4, D10:Q5R4, D20:Q5R4], at: [500, 1000], metrics: [igd_plus, front_found]}
+  F3_learning_vs_neutral: {pairs: [D5:D5n, D10:D10n],
+                           metrics: [front_mass_ratio_g25, front_mass_ratio_g99, spec5_log_ratio_g99]}
+  F3_vs_E0:       {pairs: [D5:E0, D10:E0], at: [500, 1000], metrics: [igd_plus]}
+  G_gap_to_N3D:   {pairs: [D5:N3D, D10:N3D], at: [500, 1000], metrics: [igd_plus]}
+  R_vs_neutral:   {pairs: [D5:D5n, D10:D10n], metrics: [rep_ratio_g99, within_modes_frac_g99, jsd_within_dir_g99]}
+  N_neutral:      {pairs: [D5n:D20n, D10n:D20n], metrics: [entropy_last, share_rows_maxp_gt_0p8_last]}
+paired:                                      # Wilcoxon signed-rank over seeds (two-sided), Holm within family
+  W_within_vs_cross:   {cells: [D5, D10, D5n, D10n], a: jsd_within_dir_g99, b: jsd_cross_seed_dir_g99}
+  W_within_vs_between: {cells: [D5, D10, D5n, D10n], a: jsd_within_dir_g99, b: jsd_between_dir_g99}
+
+equivalence:                                 # absence of significance is NEVER read as equivalence
+  rule: >-
+    "practically equivalent" only if the 95 % bootstrap CI of the median difference (a - b) lies inside
+    +/- 10 % of the median of b; otherwise a non-significant contrast is "inconclusive".
+  applied_to: [F4b igd_plus 500/1000, F4 D5:D20 and D10:D20 igd_plus 500/1000]
+
+gate:
+  R_replication: >-
+    per Nd in {5, 10} and instance: "replicate" if median rep_ratio_g99 <= 0.5 AND jsd_within < jsd_cross
+    (W_within_vs_cross, Holm < 0.05); "independent" if the 95 % bootstrap CI of the median rep_ratio_g99 has lower
+    bound >= 0.8; "partial" otherwise. Per Nd: the common label if T-3 and T-4 agree, else "partial".
+  H_dir: >-
+    "the number of directions matters" if D5:D20 or D10:D20 is Holm-significant in a primary metric
+    [igd_plus_500, igd_plus_1000, front_found_1000, igd_plus_sol2000, front_mass_ratio_g25, front_mass_ratio_g99,
+    regions_mass_gt1_g99, recall_acc_axis_1000] in at least one of T-3/T-4 with the same sign of the median
+    difference in both; the sign says whether fewer directions help or hurt. elite_jaccard_between_mean (less
+    redundancy with fewer directions) is the mechanism check and is not sufficient by itself.
+  F4b: >-
+    D5:Q5R4 (same 5 directions, 20 vs 5 PMFs): "more PMFs per direction add" if Holm-better in a primary metric with
+    coherent sign; "harm" if Holm-worse in one; else "equivalent" (equivalence rule on igd_plus 500 and 1000 in both
+    instances) or "no detected effect, inconclusive".
+  learning_and_drift: "K1: D5/D10 better than their neutral twin in front_mass_ratio_g25 and g99 (Holm) with median g99 > 1; K4: neutral twins do not meet the X2 fixation rule"
+  diagnosis: >-
+    replication supported if R(D5) = "replicate", or R(D5) = "partial" and F4b is not "add"; directions supported
+    if H_dir. Label = "both", "replication", "directions" or "neither" (neither = no limiting factor identified at
+    N = 20, this budget and 10 seeds).
+  configuration: >-
+    D5 or D10 replaces Q5R4 as the working configuration only if F5_vs_reference is Holm-better in igd_plus 500 or
+    1000 or front_found 1000 with coherent sign in T-3 and T-4, no Holm-worse contrast in F5, and K1 and K4 hold.
+    Otherwise Q5R4 stays (author decision of 3A.3). No configuration is frozen here.
+  implications: >-
+    replication supported -> 4C.1 (elite distribution within a direction) is the justified mechanism to test first;
+    directions supported with fewer directions better -> Stage 4 starts from that Nd; neither -> 4C is not justified
+    by 3A.4 and the next limit to examine is the gene-independent representation (4D.1, mandatory anyway).
+  final: report only; the author decides G-3A.4.
