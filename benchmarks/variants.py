@@ -76,7 +76,9 @@ OPTIONAL = {"nsga2": dict(_DEDUP),
                        # Stage B: S1/S2 variation and S3/S5 update rules (benchmarks.stageB); absent = original.
                        "stageB": None,
                        # Stage CL: contextual sampling models of the quantum individuals (benchmarks.stageCL).
-                       "stageCL": None},
+                       "stageCL": None,
+                       # Stage PL: observation channel of the S5 re-estimation (benchmarks.stagePL); absent = C5 rule.
+                       "stagePL": None},
             "moead": dict(_DEDUP),
             "moead_zl2007": dict(_DEDUP)}
 
@@ -207,6 +209,8 @@ def validate_variant(variant: dict) -> None:
     validate_stageB(option(variant, "stageB"))
     from benchmarks.stageCL import validate as validate_stageCL
     validate_stageCL(option(variant, "stageCL"))
+    from benchmarks.stagePL import validate as validate_stagePL
+    validate_stagePL(option(variant, "stagePL"), (option(variant, "stageB") or {}) if option(variant, "stagePL") else None)
 
 
 def option(variant: dict, key: str):
@@ -458,6 +462,8 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
     install_stageCL(engine, option(variant, "stageCL"), option(variant, "stageB"))
     from benchmarks.stageB import install as install_stageB
     install_stageB(engine, option(variant, "stageB"))
+    from benchmarks.stagePL import install as install_stagePL   # after stageB: replaces its S5 observation set
+    install_stagePL(engine, option(variant, "stagePL"), option(variant, "stageB"))
     return engine
 
 
@@ -588,6 +594,8 @@ def effective_parameters(engine) -> dict:
         eff["stageB"] = engine._stageB["config"]
     if getattr(engine, "_stageCL", None) is not None:        # only reported when active
         eff["stageCL"] = engine._stageCL["config"]
+    if getattr(engine, "_stagePL", None) is not None:        # only reported when active
+        eff["stagePL"] = engine._stagePL["config"]
     return eff
 
 
@@ -646,6 +654,7 @@ def verify_effective(variant: dict, effective: dict, budget: int) -> list:
     check("duplicate_retry_limit", option(variant, "duplicate_retry_limit"), effective.get("duplicate_retry_limit"))
     check("stageB", option(variant, "stageB"), effective.get("stageB"))
     check("stageCL", option(variant, "stageCL"), effective.get("stageCL"))
+    check("stagePL", option(variant, "stagePL"), effective.get("stagePL"))
     if variant["freeze_pmf"]:
         check("pmf_updates_scheduled (freeze_pmf)", 0, effective["pmf_updates_scheduled"])
     else:

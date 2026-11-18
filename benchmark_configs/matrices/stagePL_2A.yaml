@@ -1,0 +1,57 @@
+# Stage PL, PL-2A (docs/stages/stagePL_design.md §4.2, pre-registered). FROZEN before the first run.
+# Data channel of the S5 re-estimation: E5 (C5), H20, H50, H50 Laplace 10, H50 entropy-matched to E5, frozen.
+# Seeds 341-399 (never used). Do not edit.
+name: stagePL_2A
+status: frozen
+frozen: '2026-11-17'
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000, reference: tss_c10_err_flops, role: primary}
+  P-EF12: {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 341-399
+  arms:
+    E5: {variant: sb_reest10_u1nr}
+    H20: {variant: pl2_h20}
+    H50: {variant: pl2_h50}
+    H50L10: {variant: pl2_h50_lap10}
+    H50ME: {variant: pl2_h50_ment}
+    FRZ: {variant: pl1_frozen_u1nr}
+  neutral_arms: [E5, H20, H50, H50L10, H50ME, FRZ]
+lineA:
+  seeds: 341-399
+  arms: {}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_cuts: [R1000, 250, 1000]
+families:
+  CH:
+  - [H50, E5]
+  - [H20, E5]
+  CONC:
+  - [H50ME, E5]
+  - [H50, H50ME]
+  - [H50L10, H50]
+  FRZ:
+  - [E5, FRZ]
+  - [H50, FRZ]
+hypotheses:
+- {id: H-PL2-12, family: CH, a: H50, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2-H20, family: CH, a: H20, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2-INFO, family: CONC, a: H50ME, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2-CONC, family: CONC, a: H50, b: H50ME, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2-L10, family: CONC, a: H50L10, b: H50, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2-E5FRZ, family: FRZ, a: E5, b: FRZ, primary: P-EF200, secondary: P-EF12}
+- {id: H-PL2-H50FRZ, family: FRZ, a: H50, b: FRZ, primary: P-EF12, secondary: P-EF200}
+interactions:
+- {a: H50, b: E5, inst1: P-EF12, inst2: P-EF200}
+- {a: H50ME, b: E5, inst1: P-EF12, inst2: P-EF200}
+bootstrap: {replicates: 10000, seed: 0, level: 0.95}

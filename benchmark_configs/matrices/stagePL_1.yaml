@@ -1,0 +1,41 @@
+# Stage PL, PL-1 (docs/stages/stagePL_design.md §3, pre-registered). FROZEN before the first run.
+# Contribution of the learned PMFs inside C5: frozen PMFs / original E3 update / S5-A10, all with U1-NR.
+# Seeds 301-340 (never used). Do not edit.
+name: stagePL_1
+status: frozen
+frozen: '2026-11-17'
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000, reference: tss_c10_err_flops, role: primary}
+  P-EF12: {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 301-340
+  arms:
+    FRZ: {variant: pl1_frozen_u1nr}
+    E3U: {variant: pl1_e3_u1nr}
+    C5: {variant: sb_reest10_u1nr}
+  neutral_arms: [FRZ, E3U, C5]
+lineA:
+  seeds: 301-340
+  arms: {}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_cuts: [R1000, 250, 1000]
+families:
+  PL1:
+  - [C5, FRZ]
+  - [E3U, FRZ]
+  - [C5, E3U]
+hypotheses:
+- {id: H-PL1-a, family: PL1, a: C5, b: FRZ, primary: P-EF200, secondary: P-EF12, rule: b1b}
+- {id: H-PL1-b, family: PL1, a: E3U, b: FRZ, primary: P-EF200, secondary: P-EF12, rule: b1b}
+- {id: H-PL1-c, family: PL1, a: C5, b: E3U, primary: P-EF200, secondary: P-EF12, rule: b1b}
+bootstrap: {replicates: 10000, seed: 0, level: 0.95}
