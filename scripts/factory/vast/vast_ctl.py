@@ -12,7 +12,8 @@ Spending rules (enforced here, not by convention):
   ``benchmark_configs/factory/vast_authorization.yaml`` with ``authorized: true``, written by the author, whose
   limits (max_hourly_usd, max_total_usd, max_gpu_hours, allowed_gpus) the offer must satisfy. The repository ships
   the file with ``authorized: false``;
-- the API key is read only from the environment variable VAST_API_KEY (never from a file of the repository);
+- the API key is read from the environment variable VAST_API_KEY or from ~/.config/vastai/api_key (chmod 600,
+  outside the repository; never from a file of the repository) and never printed;
 - without ``--execute`` the exact request is printed and nothing is sent;
 - ``destroy`` refuses unless a backup manifest verified by ``backup.py verify`` is given.
 Endpoints (docs.vast.ai, read 2026-11-18): GET/POST /api/v0/bundles/ (search offers), PUT /api/v0/asks/{id}/
@@ -68,10 +69,20 @@ def _req(method, path, body=None, key=None, params=None, execute=True):
         return json.loads(resp.read().decode() or "{}")
 
 
+KEY_FILE = os.path.expanduser("~/.config/vastai/api_key")
+
+
 def api_key(required=True):
+    """VAST_API_KEY from the environment, else KEY_FILE (outside the repository, must be chmod 600). Never printed."""
     k = os.environ.get("VAST_API_KEY")
+    if not k and os.path.exists(KEY_FILE):
+        if os.stat(KEY_FILE).st_mode & 0o077:
+            raise SpendingRefused(f"{KEY_FILE} is readable by others: chmod 600 it")
+        if os.path.realpath(KEY_FILE).startswith(os.path.realpath(ROOT) + os.sep):
+            raise SpendingRefused("the key file must live outside the repository")
+        k = open(KEY_FILE).read().strip() or None
     if required and not k:
-        raise SpendingRefused("VAST_API_KEY is not set in the environment")
+        raise SpendingRefused(f"no API key: set VAST_API_KEY or write it to {KEY_FILE} (chmod 600)")
     return k
 
 
@@ -173,6 +184,7 @@ def cmd_create(a):
     if o is None:
         raise SpendingRefused(f"offer {a.offer} is not in the current filtered offers")
     check_offer_allowed(o, auth)
+    body["env"] = {**body["env"], "NSS_DPH_USD": str(o["dph_total"])}     # attributable cost in every result
     r = _req("PUT", f"/asks/{a.offer}/", body=body, key=key)
     os.makedirs(STATE, exist_ok=True)
     rec = {"created_at": time.time(), "offer": o, "response": r, "authorization": auth}
@@ -185,11 +197,12 @@ def instance(key, iid):
     return r.get("instances", r)
 
 
-def spent(inst, created_at):
-    """Upper-bound spend estimate: (now - created) x dph_total + storage. The invoice is the authority; this is the
-    guard's conservative running estimate (it over-counts stopped time at the GPU rate)."""
-    h = (time.time() - created_at) / 3600
-    return h, h * float(inst["dph_total"]) + float(inst.get("storage_total_cost") or 0) * 0
+def spent(inst, rec, disk_gb):
+    """Conservative running estimate: (now - created) x dph_total + storage of the requested disk. It over-counts
+    stopped time at the GPU rate; the invoice remains the authority and is reconciled offline."""
+    h = (time.time() - rec["created_at"]) / 3600
+    o = rec["offer"]
+    return h, h * float(o["dph_total"]) + float(o["storage_cost"]) * disk_gb * h / 720
 
 
 def cmd_status(a):
@@ -207,7 +220,7 @@ def cmd_guard(a):
     rec = json.load(open(os.path.join(STATE, f"instance_{a.instance}.json")))
     while True:
         inst = instance(key, a.instance)
-        hours, usd = spent(inst, rec["created_at"])
+        hours, usd = spent(inst, rec, float(deployment()["disk_gb"]))
         over = (usd >= float(auth["max_total_usd"]) or hours >= float(auth["max_gpu_hours"]))
         print(f"{time.strftime('%H:%M:%S')} {inst.get('actual_status')} {hours:.2f} h  ~{usd:.2f} USD")
         if over:

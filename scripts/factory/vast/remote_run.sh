@@ -4,6 +4,7 @@
 set -euo pipefail
 W=/workspace/moqnas
 CAMPAIGN=${NSS_CAMPAIGN:?NSS_CAMPAIGN not set}
+export NSS_INSTANCE_ID=${NSS_INSTANCE_ID:-${CONTAINER_ID:-unknown}}   # CONTAINER_ID: set by vast.ai (unverified)
 cd "$W"
 # 1. software: pinned stack (skipped when the own image already provides it)
 python3 -c "import torch,sys; sys.exit(0 if torch.__version__.split('+')[0]=='$(grep -oP '(?<=torch==)\S+' docker/requirements-nss-cuda.txt)' else 1)" 2>/dev/null \

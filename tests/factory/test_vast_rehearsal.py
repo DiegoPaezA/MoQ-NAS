@@ -157,10 +157,25 @@ class SpendingGuards(unittest.TestCase):
 
     def test_execute_without_key_refuses(self):
         a = type("A", (), {"offer": "123", "execute": True})()
-        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("urllib.request.urlopen") as up:
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("urllib.request.urlopen") as up, \
+                mock.patch.object(self.v, "KEY_FILE", "/nonexistent/api_key"):
             with self.assertRaises(self.v.SpendingRefused):
                 self.v.cmd_create(a)
             up.assert_not_called()
+
+    def test_key_file_permissions(self):
+        d = tempfile.mkdtemp()
+        try:
+            f = os.path.join(d, "api_key")
+            open(f, "w").write("abc\n")
+            os.chmod(f, 0o644)
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(self.v, "KEY_FILE", f):
+                with self.assertRaises(self.v.SpendingRefused):
+                    self.v.api_key()
+                os.chmod(f, 0o600)
+                self.assertEqual(self.v.api_key(), "abc")
+        finally:
+            shutil.rmtree(d)
 
     def test_destroy_needs_verified_backup(self):
         a = type("A", (), {"instance": "9", "backup_verified": "/nonexistent.json", "execute": True})()
