@@ -30,6 +30,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def git_state(repo=ROOT):
     def run(*a):
         return subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True).stdout.strip()
+    if not os.path.isdir(os.path.join(repo, ".git")) and os.path.exists(os.path.join(repo, "CODE_SHA")):
+        # remote bundle (scripts/factory/vast/sync_push.sh): `git archive` of one commit of a clean tree, so the
+        # files are exactly that commit; there is no working tree that could be dirty
+        sha = open(os.path.join(repo, "CODE_SHA")).read().strip()
+        return {"code_sha": sha or None, "code_dirty": False, "dirty_digest": None, "code_source": "git_archive"}
     sha = run("rev-parse", "HEAD")
     status = run("status", "--porcelain")
     diff = run("diff", "HEAD")

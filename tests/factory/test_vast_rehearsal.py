@@ -115,6 +115,21 @@ class Rehearsal(unittest.TestCase):
         self.assertFalse(backup.verify_manifest(os.path.join(copy, "BACKUP_MANIFEST.json"))[0])
 
 
+class RemoteBundle(unittest.TestCase):
+    def test_git_archive_bundle_identity(self):
+        import subprocess
+        from benchmark_factory.worker import git_state
+        d = tempfile.mkdtemp()
+        try:
+            sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+            subprocess.run(f"git archive HEAD benchmark_factory | tar -x -C {d}", shell=True, cwd=ROOT, check=True)
+            open(os.path.join(d, "CODE_SHA"), "w").write(sha + "\n")
+            g = git_state(d)
+            self.assertEqual((g["code_sha"], g["code_dirty"], g["code_source"]), (sha, False, "git_archive"))
+        finally:
+            shutil.rmtree(d)
+
+
 class SpendingGuards(unittest.TestCase):
     def setUp(self):
         self.v = _load("vast_ctl")
