@@ -23,7 +23,8 @@ import stageB1b_campaign as C  # noqa: E402
 import stageB1c_campaign as K  # noqa: E402
 import stageB_campaign as SB  # noqa: E402
 
-MATRICES = {"T1": "stageCL_T1_exploratory.yaml", "V": "stageCL_V_validation.yaml"}
+MATRICES = {"T1": "stageCL_T1_exploratory.yaml", "T1b": "stageCL_T1b_iteration2.yaml",
+            "V": "stageCL_V_validation.yaml"}
 CTX = {}
 
 
@@ -83,7 +84,9 @@ def cmd_freeze(a):
     print(json.dumps({k: rec[k] for k in ("matrix_sha256", "jobs")}, indent=1))
 
 
-def _check_frozen():
+def _check_frozen(analysis=False):
+    """Before running: matrix, variants, protocols and code must match freeze.json. For a re-analysis only a
+    change of the code is tolerated (later iterations extend benchmarks/stageCL.py behind new options) and recorded."""
     mx = C.load_matrix(CTX["MATRIX"])
     fz = os.path.join(CTX["OUT"], "freeze.json")
     if mx.get("status") != "frozen" or not os.path.exists(fz):
@@ -91,9 +94,12 @@ def _check_frozen():
     with open(fz) as f:
         rec = json.load(f)
     if rec["matrix_sha256"] != C.sha(CTX["MATRIX"]) or any(C.sha(S.var_path(v)) != h for v, h in rec["variants"].items()) \
-            or any(C.sha(S.proto_path(p)) != h for p, h in rec["protocols"].items()) \
-            or rec["code_sha256"] != _code_hashes():
-        sys.exit("matrix, variants, protocols or the Stage B / CL code changed since freeze.json")
+            or any(C.sha(S.proto_path(p)) != h for p, h in rec["protocols"].items()):
+        sys.exit("matrix, variants or protocols changed since freeze.json")
+    if rec["code_sha256"] != _code_hashes():
+        if not analysis:
+            sys.exit("the Stage B / CL code changed since freeze.json")
+        CTX["code_changed_since_freeze"] = True
     return mx
 
 
@@ -172,13 +178,13 @@ def evaluate(mx, rowsB, con, cm):
     bs = mx["bootstrap"]
     fam = mx["families"]
     res = {"contrasts": {}, "candidates": {}, "learning": {}}
-    for f in ("DATA", "REPR", "ATTR", "CONC", "REF"):
+    for f in [k for k in fam if k != "CTX"]:
         for a_, b_ in fam[f]:
             res["contrasts"][f"{f}|{a_}/{b_}"] = {"Q_U1000": K.rule_Q(con, f, a_, b_, 1000),
                                                   "Q_R1000": K.rule_Q(con, f, a_, b_, "R1000"),
                                                   "NW": K.rule_NW(con, f, a_, b_, rowsB, bs)}
-    same = {"F20": "P20", "CL20": "P20", "CH20": "P20", "MIX20": "P20", "CL50": "P50"}
-    perm = {"CL20": "CL20P", "CL50": "CL50P"}
+    same = mx.get("candidate_same", {"F20": "P20", "CL20": "P20", "CH20": "P20", "MIX20": "P20", "CL50": "P50"})
+    perm = mx.get("candidate_perm", {"CL20": "CL20P", "CL50": "CL50P"})
     for x, base in same.items():
         q = res["contrasts"][f"REPR|{x}/{base}"]
         c1 = any(q[k]["class"].startswith("apoyado") for k in ("Q_U1000", "Q_R1000"))
@@ -193,7 +199,7 @@ def evaluate(mx, rowsB, con, cm):
         c4 = nx is not None and nb is not None and nx >= mx["criteria"]["stability_neff_ratio"] * nb
         res["candidates"][x] = {"c1_Q_vs_same_data_product": c1, "c2_NW_vs_C5": c2, "c3_attribution": c3,
                                 "c4_stability": c4, "neff_neutral": [nx, nb], "candidate": bool(c1 and c2 and c3 and c4)}
-    for x in ("P20", "P50"):
+    for x in mx.get("learning_arms", ["P20", "P50"]):
         q = res["contrasts"][f"DATA|{x}/M0"]
         c1 = any(q[k]["class"].startswith("apoyado") for k in ("Q_U1000", "Q_R1000"))
         c2 = res["contrasts"][f"REF|{x}/C5"]["NW"]["class"] == "no peor"
@@ -206,7 +212,7 @@ def evaluate(mx, rowsB, con, cm):
 
 
 def cmd_analyze(a):
-    mx = _check_frozen()
+    mx = _check_frozen(analysis=True)
     out = CTX["OUT"]
     bs = mx["bootstrap"]
     lb, la = mx["lineB"], mx["lineA"]
@@ -244,6 +250,7 @@ def cmd_analyze(a):
                              "P-EF12": [float(q["ratio_medians"]), float(q["ratio_ci95_lo"]),
                                         float(q["ratio_ci95_hi"]), float(q["p_holm"])]}
     res["context"] = ctx
+    res["code_changed_since_freeze"] = bool(CTX.get("code_changed_since_freeze"))
     with open(os.path.join(out, f"results_CL{CTX['tag']}.json"), "w") as f:
         json.dump(res, f, indent=1, default=float)
     print(json.dumps({"candidates": res["candidates"]}, indent=1, default=float))

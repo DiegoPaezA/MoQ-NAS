@@ -197,6 +197,22 @@ class Engine(unittest.TestCase):
             self.assertEqual(resumed["resumed_from_generation"], 5)
             same_run(self, self.ws.run_dir(m1, out("r1")), self.ws.run_dir(resumed, out("res")))
 
+    def test_functional_dedup(self):
+        """dedup: functional drops observations computing the same cell function (dead edges -> none)."""
+        canon = SCL.STRUCTURES["nats_tss"]["canonical"]
+        # edge 0->1 is dead when node 1 has no outgoing edge (g2 = 1->2 and g4 = 1->3 are none)
+        self.assertEqual(canon((3, 2, 0, 1, 0, 2)), canon((0, 2, 0, 1, 0, 2)))
+        self.assertNotEqual(canon((3, 2, 3, 1, 0, 2)), canon((0, 2, 3, 1, 0, 2)))
+        SCL.validate({"model": "product", "data": "evaluated", "M": 50, "dedup": "functional"})
+        with self.assertRaises(ValueError):
+            SCL.validate({"model": "product", "data": "evaluated", "M": 50, "dedup": "exact"})
+        out = os.path.join(self.ws.dir, "dedup")
+        m = self.ws.run("cl_p50d", seed=5, out=out)
+        self.assertEqual(m["status"], "ok")
+        with open(os.path.join(self.ws.run_dir(m, out), "stageCL_log.jsonl")) as f:
+            n = [json.loads(line)["n_obs"] for line in f]
+        self.assertTrue(n and max(n) <= 50 and min(n) < 50)
+
     def test_neutral_runs(self):
         from run_benchmark_search import run_one
         for name in ("cl_cl", "cl_prod_h20"):

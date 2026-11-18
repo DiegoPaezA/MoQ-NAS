@@ -19,6 +19,9 @@ is logged) but is not sampled.
       data:    elites       -> the K direction elites of i in the update pool (exactly the S5 observations)
                evaluated    -> the top-M of every architecture evaluated so far by the same direction score
       M:       size of the evaluated set (data: evaluated)
+      dedup:   functional -> before fitting, observations that compute the same function as a better-ranked one
+               are dropped (neutral variants; TSS: dead edges set to none, pmf_audit.tss_canonical). Stage CL
+               iteration 2 (design, amendment 2).
       permute: true -> the columns of the observation set are permuted independently before fitting
                (dependencies destroyed, marginals kept): the attribution control.
 
@@ -36,7 +39,12 @@ from benchmarks import contextual as CX
 MODELS = ("product", "bayesnet", "mixture", "hmm")
 GRAPHS = ("chain", "chain_random", "series_forest", "chow_liu", "chow_liu_struct")
 DATA = ("elites", "evaluated")
-STRUCTURES = {"nats_tss": {"edges": CX.TSS_EDGES}}
+def _tss_canonical(x):
+    from benchmarks.pmf_audit import tss_canonical
+    return tss_canonical(x)
+
+
+STRUCTURES = {"nats_tss": {"edges": CX.TSS_EDGES, "canonical": _tss_canonical}}
 
 
 def validate(cfg) -> None:
@@ -44,7 +52,7 @@ def validate(cfg) -> None:
         return
     if not isinstance(cfg, dict):
         raise ValueError("stageCL must be a mapping or null")
-    allowed = {"model", "graph", "beta", "gate", "laplace", "K", "chi", "data", "M", "permute"}
+    allowed = {"model", "graph", "beta", "gate", "laplace", "K", "chi", "data", "M", "permute", "dedup"}
     extra = set(cfg) - allowed
     if extra:
         raise ValueError(f"unknown stageCL keys {sorted(extra)}")
@@ -58,6 +66,8 @@ def validate(cfg) -> None:
         raise ValueError(f"stageCL.data must be one of {DATA}")
     if (cfg.get("data") == "evaluated") != ("M" in cfg):
         raise ValueError("stageCL.M is required for (and only for) data: evaluated")
+    if cfg.get("dedup") not in (None, "functional"):
+        raise ValueError("stageCL.dedup must be 'functional' or absent")
     for k in ("beta", "laplace"):
         if k in cfg and not float(cfg[k]) > 0:
             raise ValueError(f"stageCL.{k} must be > 0")
@@ -109,6 +119,15 @@ def fit_individual(engine, cfg, i, K, L, F, structure):
     X = observations(engine, cfg, i, K)
     if X is None:
         return None
+    if cfg.get("dedup") == "functional":
+        canon = structure["canonical"]
+        keep, seen = [], set()
+        for k, x in enumerate(X):                # observations are in the elite order of the engine
+            c = canon(x)
+            if c not in seen:
+                seen.add(c)
+                keep.append(k)
+        X = X[keep]
     engine._stageCL["state"]["_last_n_obs"] = len(X)
     rng = np.random.RandomState(int(engine.current_gen) * 1009 + i)
     if cfg.get("permute"):
@@ -128,7 +147,7 @@ def install(engine, cfg, stageB_cfg=None) -> dict | None:
     n_var = int(round(float(var["fraction"]) * R)) if var else 0
     space_name = engine.eval_func.space.name
     structure = STRUCTURES.get(space_name)
-    if cfg.get("graph") in ("series_forest", "chow_liu_struct") and structure is None:
+    if (cfg.get("graph") in ("series_forest", "chow_liu_struct") or cfg.get("dedup")) and structure is None:
         raise ValueError(f"no structural description for space {space_name}")
     state = {"fits": 0, "draws": 0, "n_params": [], "n_obs": []}
     engine._stageCL = {"config": cfg, "state": state}
