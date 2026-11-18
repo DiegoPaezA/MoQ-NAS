@@ -349,17 +349,74 @@ def cmd_analyze(a):
         print(json.dumps(res["interactions"], indent=1))
 
 
+POOL = {"H50/E5": ("H50", "E5", ["PL2A", "PL2B", "PL3", "V"]), "E5/FRZ": ("E5", "FRZ", ["PL1", "PL2A", "PL2B", "PL3", "V"]),
+        "H50/FRZ": ("H50", "FRZ", ["PL2A", "PL2B", "PL3", "V"]), "H50ME/E5": ("H50ME", "E5", ["PL2A", "V"])}
+ALIAS = {"C5": "E5"}                     # PL-1 calls the C5 arm C5
+
+
+def _pooled(data, a_, b_, inst, blocks, B, seed):
+    """n-weighted mean of the per-block log ratios of median IGD+ U1000; bootstrap resampling within blocks."""
+    rng = np.random.default_rng(seed)
+    base = {(bl, k): np.asarray(data[(bl, inst, k)]) for bl in blocks for k in (a_, b_)}
+
+    def est(smp):
+        num = den = 0.0
+        for bl in blocks:
+            x, y = smp[(bl, a_)], smp[(bl, b_)]
+            w = len(x) + len(y)
+            num += w * np.log(np.median(x) / np.median(y))
+            den += w
+        return float(np.exp(num / den))
+    bs = [est({k: rng.choice(v, len(v)) for k, v in base.items()}) for _ in range(B)]
+    return est(base), [float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))]
+
+
+def cmd_pooled(a):
+    """Descriptive cross-block summary (design: aggregate of the development blocks, plus the validation block
+    reported separately): per-block ratios with CI and Holm p from each frozen analysis, and stratified pooled
+    estimates over the development blocks and over all blocks. Not a confirmatory test."""
+    data, per_block = {}, {}
+    for tag in MATRICES:
+        d = os.path.join(ANALYSIS, tag)
+        if not os.path.exists(os.path.join(d, "per_seed.csv")):
+            continue
+        import csv
+        with open(os.path.join(d, "per_seed.csv")) as f:
+            for r in csv.DictReader(f):
+                data.setdefault((tag, r["instance"], ALIAS.get(r["arm"], r["arm"])), []).append(float(r["igd_plus_U1000"]))
+        with open(os.path.join(d, "contrasts.csv")) as f:
+            for r in csv.DictReader(f):
+                if r["metric"] == "igd_plus" and r["U"] == "1000" and r.get("status") == "tested":
+                    k = f"{ALIAS.get(r['a'], r['a'])}/{ALIAS.get(r['b'], r['b'])}"
+                    per_block.setdefault(k, {}).setdefault(tag, {})[r["instance"]] = {
+                        "ratio": float(r["ratio_medians"]), "ci95": [float(r["ratio_ci95_lo"]), float(r["ratio_ci95_hi"])],
+                        "p_holm": float(r["p_holm"]), "n_a": len(data[(tag, r["instance"], ALIAS.get(r["a"], r["a"]))])}
+    out = {"_doc": cmd_pooled.__doc__, "per_block": {k: per_block.get(k, {}) for k in POOL}, "pooled": {}}
+    for name, (a_, b_, blocks) in POOL.items():
+        dev = [b for b in blocks if b != "V"]
+        for label, bl in (("development", dev), ("all", blocks)):
+            bl = [b for b in bl if (b, "P-EF200", a_) in data and (b, "P-EF200", b_) in data]
+            for inst in ("P-EF200", "P-EF12"):
+                r, ci = _pooled(data, a_, b_, inst, bl, 5000, 0)
+                out["pooled"].setdefault(name, {}).setdefault(label, {})[inst] = {"ratio": r, "ci95": ci, "blocks": bl}
+    os.makedirs(ANALYSIS, exist_ok=True)
+    with open(os.path.join(ANALYSIS, "pooled.json"), "w") as f:
+        json.dump(out, f, indent=1)
+    print(json.dumps(out["pooled"], indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--matrix", required=True, choices=list(MATRICES))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("freeze")
     sub.add_parser("analyze")
+    sub.add_parser("pooled")
     p = sub.add_parser("run")
     p.add_argument("--jobs", type=int, default=10)
     a = ap.parse_args()
     _bind(a.matrix)
-    {"freeze": cmd_freeze, "run": cmd_run, "analyze": cmd_analyze}[a.cmd](a)
+    {"freeze": cmd_freeze, "run": cmd_run, "analyze": cmd_analyze, "pooled": cmd_pooled}[a.cmd](a)
 
 
 if __name__ == "__main__":
