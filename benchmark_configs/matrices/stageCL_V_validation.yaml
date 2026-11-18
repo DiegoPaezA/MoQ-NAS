@@ -1,0 +1,59 @@
+# Stage CL, CL-V independent validation (design §6.4 and §6.6, pre-registered). FROZEN before the first run.
+# Seeds 201-260 (validation block, never used before). Do not edit.
+name: stageCL_V_validation
+status: frozen
+frozen: '2026-11-17'
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000, reference: tss_c10_err_flops, role: primary}
+  P-EF12: {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 201-260
+  arms:
+    C5: {variant: sb_reest10_u1nr}
+    M0: {variant: cl_m0}
+    P50D: {variant: cl_p50d}
+    CL50D: {variant: cl_cl50gd}
+    CL50DP: {variant: cl_cl50gdp}
+  neutral_arms: [C5, M0, P50D, CL50D, CL50DP]
+lineA:
+  seeds: 201-260
+  arms:
+    N3D: {variant: nsga3_finite_dedup}
+    LOMONAS: {variant: lomonas, runner: elo_lab}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_cuts: [R1000, 250, 1000]
+families:
+  DATA:
+  - [P50D, M0]
+  - [M0, C5]
+  REPR:
+  - [CL50D, P50D]
+  ATTR:
+  - [CL50D, CL50DP]
+  - [CL50DP, P50D]
+  REF:
+  - [CL50D, C5]
+  - [P50D, C5]
+  CTX:
+  - [C5, N3D]
+  - [C5, LOMONAS]
+  - [CL50D, N3D]
+  - [CL50D, LOMONAS]
+  - [P50D, N3D]
+  - [P50D, LOMONAS]
+candidate_same: {CL50D: P50D}
+candidate_perm: {CL50D: CL50DP}
+learning_arms: [P50D]
+bootstrap: {replicates: 10000, seed: 0, level: 0.95, level_noninferiority: 0.99}
+criteria: {quality: "rule Q of stageB1c_design.md \xA74 (unchanged)", not_worse: "rule NW of stageB1c_design.md \xA74 (unchanged)",
+  stability_neff_ratio: 0.8, contextual_candidate: "stageCL_design.md \xA76.3"}
