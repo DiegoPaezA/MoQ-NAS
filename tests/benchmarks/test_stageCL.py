@@ -177,7 +177,7 @@ class Engine(unittest.TestCase):
     def test_reproducible_and_resume_identical(self):
         from benchmarks.evaluator import BenchmarkEvaluator
         from run_benchmark_search import run_one
-        for name in ("cl_cl_h20", "cl_forest"):
+        for name in ("cl_cl20g", "cl_f20g"):
             out = lambda tag: os.path.join(self.ws.dir, name + tag)  # noqa: E731
             m1 = self.ws.run(name, seed=7, out=out("r1"))
             m2 = self.ws.run(name, seed=7, out=out("r2"))

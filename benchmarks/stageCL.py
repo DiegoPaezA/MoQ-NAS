@@ -12,6 +12,8 @@ is logged) but is not sampled.
       model:   product | bayesnet | mixture | hmm           (benchmarks.contextual)
       graph:   chain | chain_random | series_forest | chow_liu | chow_liu_struct    (bayesnet only)
       beta:    back-off strength of the conditionals to the smoothed marginal (bayesnet)
+      gate:    significance level of the per-edge G-test of independence (bayesnet; Bonferroni over the edges of
+               the graph); an edge that is not significant is dropped and its child falls back to the marginal
       laplace: pseudo-count of the marginals / emissions (default 1.0, the S5 value)
       K / chi: mixture components / hidden states
       data:    elites       -> the K direction elites of i in the update pool (exactly the S5 observations)
@@ -24,6 +26,9 @@ The fit is memoryless (alpha = 1, like S5), so the state is a function of the po
 both restored on resume; randomness of fitting (EM initialisation, random orders, permutations) uses a RandomState
 seeded by (generation, individual), and sampling uses the global numpy stream like the engine.
 """
+import json
+import os
+
 import numpy as np
 
 from benchmarks import contextual as CX
@@ -39,7 +44,7 @@ def validate(cfg) -> None:
         return
     if not isinstance(cfg, dict):
         raise ValueError("stageCL must be a mapping or null")
-    allowed = {"model", "graph", "beta", "laplace", "K", "chi", "data", "M", "permute"}
+    allowed = {"model", "graph", "beta", "gate", "laplace", "K", "chi", "data", "M", "permute"}
     extra = set(cfg) - allowed
     if extra:
         raise ValueError(f"unknown stageCL keys {sorted(extra)}")
@@ -60,7 +65,7 @@ def validate(cfg) -> None:
 
 def _spec(cfg):
     spec = {"model": cfg["model"], "laplace": float(cfg.get("laplace", 1.0))}
-    for k in ("graph", "beta", "K", "chi"):
+    for k in ("graph", "beta", "gate", "K", "chi"):
         if k in cfg:
             spec[k] = cfg[k]
     return spec
@@ -104,6 +109,7 @@ def fit_individual(engine, cfg, i, K, L, F, structure):
     X = observations(engine, cfg, i, K)
     if X is None:
         return None
+    engine._stageCL["state"]["_last_n_obs"] = len(X)
     rng = np.random.RandomState(int(engine.current_gen) * 1009 + i)
     if cfg.get("permute"):
         X = CX.permute_columns(X, rng)
@@ -137,6 +143,7 @@ def install(engine, cfg, stageB_cfg=None) -> dict | None:
             model = fit_individual(engine, cfg, i, int(qn.k_elites), L, F, structure)
             if model is None:
                 continue                         # no update pool yet: the initial PMF draws are kept
+            _log(engine, i, model, state["_last_n_obs"])
             slots = [r * Nq + i for r in range(n_var, R)]
             out[slots] = model.sample(len(slots), np.random)
             state["fits"] += 1
@@ -147,6 +154,19 @@ def install(engine, cfg, stageB_cfg=None) -> dict | None:
 
     engine.crossover_network = crossover_network
     return {"config": cfg}
+
+
+def _log(engine, i, model, X_n):
+    """One line per (generation, individual) in <run>/stageCL_log.jsonl (diagnostics only; on resume the regenerated
+    generations are appended again and the last line of a (generation, individual) key wins)."""
+    rec = {"g": int(engine.current_gen), "i": int(i), "n_obs": int(X_n), "n_params": int(model.n_params())}
+    if isinstance(model, CX.BayesNet):
+        rec["active"] = [[int(p), int(l)] for l, ps in enumerate(model.active) for p in ps]
+    if engine.current_gen % 10 == 0:
+        rec["neff"] = CX.effective_size(model, model.space)
+    path = os.path.join(engine.experiment_path, "stageCL_log.jsonl")
+    with open(path, "a") as f:
+        f.write(json.dumps(rec) + "\n")
 
 
 def effective(engine) -> dict | None:

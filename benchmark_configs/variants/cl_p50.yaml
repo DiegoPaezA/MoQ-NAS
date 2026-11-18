@@ -1,6 +1,6 @@
-# Stage CL (docs/stages/stageCL_design.md §6): S-C1: first-order chain in the encoding order.
+# Stage CL (docs/stages/stageCL_design.md §6, CL-T1): data channel: product fitted to the top-50 evaluated architectures of the direction.
 # C5 (sb_reest10_u1nr) unchanged except for the optional stageCL block; written before any CL-T1 run.
-name: cl_chain
+name: cl_p50
 algorithm: moqnas
 num_quantum_ind: 5
 repetition: 4
@@ -35,4 +35,4 @@ archive_identity: genotype
 stageB:
   variation: {operator: uniform1_nr, fraction: 0.5}
   update: {rule: reest, alpha: 1.0, laplace: 1.0}
-stageCL: {model: bayesnet, graph: chain, beta: 2.0, data: elites}
+stageCL: {model: product, data: evaluated, M: 50}

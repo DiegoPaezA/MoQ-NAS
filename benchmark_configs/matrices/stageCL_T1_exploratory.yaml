@@ -1,0 +1,86 @@
+# Stage CL, CL-T1 (exploratory), design docs/stages/stageCL_design.md §6 (pre-registered). FROZEN before the first
+# CL-T1 run; record docs/stages/stageCL.md. Do not edit: changes need a new file. Fresh development seeds 101-140.
+name: stageCL_T1_exploratory
+status: frozen
+frozen: '2026-11-17'
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000, reference: tss_c10_err_flops, role: primary}
+  P-EF12: {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 101-140
+  arms:
+    C5: {variant: sb_reest10_u1nr, role: reference}
+    M0: {variant: cl_m0, role: software-path control (product on E5 through the CL sampler)}
+    P20: {variant: cl_prod_h20, role: 'data channel H20, product'}
+    P50: {variant: cl_p50, role: 'data channel H50, product'}
+    P20S: {variant: cl_p20_sharp, role: 'concentration control (H20, pseudo-count 0.25)'}
+    F20: {variant: cl_f20g, role: 'S-C2a structural forest, gated, H20'}
+    CL20: {variant: cl_cl20g, role: 'S-C2b Chow-Liu, gated, H20'}
+    CL20P: {variant: cl_cl20gp, role: attribution control of CL20}
+    CH20: {variant: cl_ch20g, role: 'S-C1 positional chain, gated, H20'}
+    CL50: {variant: cl_cl50g, role: 'S-C2b Chow-Liu, gated, H50'}
+    CL50P: {variant: cl_cl50gp, role: attribution control of CL50}
+    MIX20: {variant: cl_mix20, role: 'S-C3 latent mixture of 2 products, H20'}
+    CLu: {variant: cl_cl, role: 'secondary: ungated Chow-Liu beta 2 on E5 (failed CL-S safety)'}
+    CLuP: {variant: cl_clp, role: 'secondary: its permuted control'}
+    PSu: {variant: cl_prod_sharp, role: 'secondary: product pseudo-count 0.25 on E5'}
+  neutral_arms: [C5, M0, P20, P50, P20S, F20, CL20, CL20P, CH20, CL50, CL50P, MIX20, CLu, CLuP, PSu]
+lineA:
+  seeds: 101-140
+  arms:
+    N3D: {variant: nsga3_finite_dedup}
+    LOMONAS: {variant: lomonas, runner: elo_lab}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_cuts: [R1000, 250, 1000]
+families:
+  DATA:
+  - [P20, M0]
+  - [P50, M0]
+  - [M0, C5]
+  REPR:
+  - [F20, P20]
+  - [CL20, P20]
+  - [CH20, P20]
+  - [MIX20, P20]
+  - [CL50, P50]
+  ATTR:
+  - [CL20, CL20P]
+  - [CL50, CL50P]
+  - [CL20P, P20]
+  - [CL50P, P50]
+  CONC:
+  - [P20S, P20]
+  - [CLu, M0]
+  - [CLuP, M0]
+  - [PSu, M0]
+  - [CLu, CLuP]
+  REF:
+  - [P20, C5]
+  - [P50, C5]
+  - [F20, C5]
+  - [CL20, C5]
+  - [CH20, C5]
+  - [MIX20, C5]
+  - [CL50, C5]
+  CTX:
+  - [C5, N3D]
+  - [C5, LOMONAS]
+  - [P20, N3D]
+  - [P20, LOMONAS]
+  - [P50, N3D]
+  - [P50, LOMONAS]
+  - [CL20, N3D]
+  - [CL20, LOMONAS]
+bootstrap: {replicates: 10000, seed: 0, level: 0.95, level_noninferiority: 0.99}
+criteria: {quality: "rule Q of stageB1c_design.md \xA74 (unchanged)", not_worse: "rule NW of stageB1c_design.md \xA74 (unchanged)",
+  stability_neff_ratio: 0.8, contextual_candidate: "stageCL_design.md \xA76.3"}

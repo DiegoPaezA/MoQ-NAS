@@ -1,6 +1,6 @@
-# Stage CL (docs/stages/stageCL_design.md §6): S-C2b with the data channel H20.
+# Stage CL (docs/stages/stageCL_design.md §6, CL-T1): S-C1: positional first-order chain, significance-gated edges, H20.
 # C5 (sb_reest10_u1nr) unchanged except for the optional stageCL block; written before any CL-T1 run.
-name: cl_cl_h20
+name: cl_ch20g
 algorithm: moqnas
 num_quantum_ind: 5
 repetition: 4
@@ -35,4 +35,4 @@ archive_identity: genotype
 stageB:
   variation: {operator: uniform1_nr, fraction: 0.5}
   update: {rule: reest, alpha: 1.0, laplace: 1.0}
-stageCL: {model: bayesnet, graph: chow_liu, beta: 2.0, data: evaluated, M: 20}
+stageCL: {model: bayesnet, graph: chain, beta: 5.0, gate: 0.01, data: evaluated, M: 20}

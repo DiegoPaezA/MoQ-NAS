@@ -1,6 +1,6 @@
-# Stage CL (docs/stages/stageCL_design.md §6): control of S-C2a: dependencies destroyed by column permutation.
+# Stage CL (docs/stages/stageCL_design.md §6, CL-T1): S-C3: compact latent model (mixture of 2 products), H20.
 # C5 (sb_reest10_u1nr) unchanged except for the optional stageCL block; written before any CL-T1 run.
-name: cl_forestp
+name: cl_mix20
 algorithm: moqnas
 num_quantum_ind: 5
 repetition: 4
@@ -35,4 +35,4 @@ archive_identity: genotype
 stageB:
   variation: {operator: uniform1_nr, fraction: 0.5}
   update: {rule: reest, alpha: 1.0, laplace: 1.0}
-stageCL: {model: bayesnet, graph: series_forest, beta: 2.0, data: elites, permute: true}
+stageCL: {model: mixture, K: 2, data: evaluated, M: 20}

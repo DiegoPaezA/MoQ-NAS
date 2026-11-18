@@ -1,6 +1,6 @@
-# Stage CL (docs/stages/stageCL_design.md §6): S-C2a: structural information-flow forest of the cell DAG.
+# Stage CL (docs/stages/stageCL_design.md §6, CL-T1): S-C2b: Chow-Liu tree, significance-gated edges, H20.
 # C5 (sb_reest10_u1nr) unchanged except for the optional stageCL block; written before any CL-T1 run.
-name: cl_forest
+name: cl_cl20g
 algorithm: moqnas
 num_quantum_ind: 5
 repetition: 4
@@ -35,4 +35,4 @@ archive_identity: genotype
 stageB:
   variation: {operator: uniform1_nr, fraction: 0.5}
   update: {rule: reest, alpha: 1.0, laplace: 1.0}
-stageCL: {model: bayesnet, graph: series_forest, beta: 2.0, data: elites}
+stageCL: {model: bayesnet, graph: chow_liu, beta: 5.0, gate: 0.01, data: evaluated, M: 20}

@@ -168,6 +168,18 @@ def chow_liu(X, card, w=None, allowed=None, laplace=0.5):
     return Graph(parents, order, "chow_liu" if allowed is None else "chow_liu_struct")
 
 
+def g_test_significant(x, y, fa, fb, w=None, alpha=0.01, n_tests=1):
+    """G-test of independence of two categorical columns (G = 2 N MI, chi^2 with (fa-1)(fb-1) d.o.f.), at level
+    alpha / n_tests (Bonferroni over the candidate edges). N is the (weighted) number of observations."""
+    from scipy.stats import chi2
+    w = np.ones(len(x)) if w is None else np.asarray(w, float)
+    N = float(w.sum())
+    if N < 2:
+        return False
+    G = 2.0 * N * mutual_information(x, y, fa, fb, w, 0.0)
+    return bool(G > chi2.ppf(1.0 - alpha / n_tests, (fa - 1) * (fb - 1)))
+
+
 def mutual_information(x, y, fa, fb, w=None, laplace=0.0):
     w = np.ones(len(x)) if w is None else np.asarray(w, float)
     J = np.full((fa, fb), float(laplace))
@@ -194,6 +206,12 @@ def _marginals(X, w, card, laplace):
             np.add.at(c, X[:, l], w)
         out.append(c / c.sum())
     return out
+
+
+def _with(L, p, u):
+    row = np.zeros(L, dtype=int)
+    row[p] = u
+    return row
 
 
 def _draw(p, rng, allowed):
@@ -251,9 +269,11 @@ class BayesNet:
     """Discrete Bayesian network over ``graph`` with conditional tables backed off to the smoothed marginals."""
     kind = "bayesnet"
 
-    def __init__(self, space, graph, laplace=1.0, beta=2.0):
+    def __init__(self, space, graph, laplace=1.0, beta=2.0, gate=None):
         self.space, self.graph = space, graph
         self.laplace, self.beta = float(laplace), float(beta)
+        self.gate = None if gate is None else float(gate)     # significance level of the per-edge G-test
+        self.active = [tuple(ps) for ps in graph.parents]       # parents kept after the gate
         self.marg = [np.full(F, 1.0 / F) for F in space.card]
         self.counts = [None] * space.L      # dict parent-config -> weighted counts
 
@@ -261,7 +281,13 @@ class BayesNet:
         X = np.asarray(X, dtype=int).reshape(-1, self.space.L)
         w = _weights(X, w)
         self.marg = _marginals(X, w, self.space.card, self.laplace)
-        for l, ps in enumerate(self.graph.parents):
+        self.active = [tuple(ps) for ps in self.graph.parents]
+        if self.gate is not None:
+            self.active = [tuple(p for p in ps if g_test_significant(X[:, p], X[:, l], self.space.card[p],
+                                                                     self.space.card[l], w, self.gate,
+                                                                     n_tests=max(1, len(self.graph.edges))))
+                           for l, ps in enumerate(self.graph.parents)]
+        for l, ps in enumerate(self.active):
             tab = {}
             if ps:
                 for x, wk in zip(X, w):
@@ -272,7 +298,7 @@ class BayesNet:
         return self
 
     def cond(self, l, row):
-        ps = self.graph.parents[l]
+        ps = self.active[l]
         if not ps:
             return self.marg[l]
         c = self.counts[l].get(tuple(int(row[p]) for p in ps))
@@ -280,15 +306,29 @@ class BayesNet:
             return self.marg[l]
         return (c + self.beta * self.marg[l]) / (c.sum() + self.beta)
 
+    def table(self, l):
+        """Conditional table T[u, v] = p_l(v | parent = u) of a variable with exactly one active parent."""
+        (p,) = self.active[l]
+        return np.stack([self.cond(l, _with(self.space.L, p, u)) for u in range(self.space.card[p])])
+
     def logp(self, X):
         X = np.asarray(X, dtype=int)
-        return np.array([sum(np.log(self.cond(l, x)[x[l]]) for l in range(self.space.L)) for x in X])
+        out = np.zeros(len(X))
+        for l in range(self.space.L):
+            ps = self.active[l]
+            if not ps:
+                out += np.log(self.marg[l][X[:, l]])
+            elif len(ps) == 1:
+                out += np.log(self.table(l)[X[:, ps[0]], X[:, l]])
+            else:
+                out += np.array([np.log(self.cond(l, x)[x[l]]) for x in X])
+        return out
 
     def sample(self, n, rng):
         out = np.zeros((n, self.space.L), dtype=int)
         if self.space.mask is None or self.graph.order != list(range(self.space.L)):
             for l in self.graph.order:
-                P = np.stack([self.cond(l, row) for row in out]) if self.graph.parents[l] else \
+                P = np.stack([self.cond(l, row) for row in out]) if self.active[l] else \
                     np.tile(self.marg[l], (n, 1))
                 out[:, l] = _vdraw(P, rng)
             if self.space.mask is None:
@@ -313,7 +353,7 @@ class BayesNet:
     def n_params(self):
         """Nominal free parameters: marginals plus one conditional row per parent configuration."""
         n = 0
-        for l, ps in enumerate(self.graph.parents):
+        for l, ps in enumerate(self.active):
             n += (self.space.card[l] - 1) * int(np.prod([self.space.card[p] for p in ps]) if ps else 1)
         return int(n)
 
@@ -321,7 +361,8 @@ class BayesNet:
         return int(sum(len(t) for t in self.counts if t))
 
     def state(self):
-        return {"kind": self.kind, "laplace": self.laplace, "beta": self.beta, "parents": self.graph.parents,
+        return {"kind": self.kind, "laplace": self.laplace, "beta": self.beta, "gate": self.gate,
+                "parents": self.graph.parents, "active": self.active,
                 "order": self.graph.order, "marg": [m.tolist() for m in self.marg],
                 "counts": [{",".join(map(str, u)): c.tolist() for u, c in (t or {}).items()} for t in self.counts]}
 
@@ -541,7 +582,7 @@ def make_model(spec, space, X=None, w=None, structure=None, rng=None):
             graph = independent(space.L)
         else:
             raise ValueError(f"unknown graph {g}")
-        m = BayesNet(space, graph, lap, float(spec.get("beta", 2.0)))
+        m = BayesNet(space, graph, lap, float(spec.get("beta", 2.0)), spec.get("gate"))
     elif kind == "mixture":
         m = Mixture(space, int(spec.get("K", 2)), lap, seed=int(spec.get("seed", 0)))
     elif kind == "hmm":
@@ -551,6 +592,17 @@ def make_model(spec, space, X=None, w=None, structure=None, rng=None):
     if X is not None:
         m.fit(X, w)
     return m
+
+
+def effective_size(model, space, max_configs=200000):
+    """1 / sum_x p(x)^2 (effective number of architectures) by enumeration; None for spaces that are too large.
+    Product: closed form prod_l 1 / sum_v p_l(v)^2."""
+    if isinstance(model, Product):
+        return float(np.prod([1.0 / np.sum(p ** 2) for p in model.p]))
+    if np.prod(space.card, dtype=float) > max_configs:
+        return None
+    _, p = exact_distribution(model, space)
+    return float(1.0 / np.sum(p ** 2))
 
 
 # TSS / NAS-Bench-201 cell: genes in the order of the architecture string |op~0|+|op~0|op~1|+|op~0|op~1|op~2|
