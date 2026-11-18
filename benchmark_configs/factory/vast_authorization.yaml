@@ -1,0 +1,12 @@
+# Spending authorization for vast.ai. ONLY THE AUTHOR EDITS THIS FILE. With authorized: false (as shipped) every
+# command that could create a charge refuses to run. Proposed limits of the N3 pilot (gpu_pilot_plan.md §6) below;
+# they become effective only when the author sets authorized: true and fills authorized_by/date.
+authorized: false
+authorized_by: null
+date: null
+scope: n3_pilot_c10            # the 26-job N3 pilot only
+allowed_gpus: [RTX 4090]
+max_hourly_usd: 1.00
+max_total_usd: 20.0
+max_gpu_hours: 24
+min_reliability: 0.98

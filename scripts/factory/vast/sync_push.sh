@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Local -> instance: the exact commit (git archive, no working-tree changes), the split manifests, the catalog,
+# the protocols and the queue. Usage: sync_push.sh <ssh_host> <ssh_port> [--dry-run]
+set -euo pipefail
+HOST=$1; PORT=$2; DRY=${3:-}
+ROOT=$(git rev-parse --show-toplevel); cd "$ROOT"
+test -z "$(git status --porcelain)" || { echo "working tree not clean: commit first"; exit 1; }
+SHA=$(git rev-parse HEAD)
+TMP=$(mktemp -d); git archive --format=tar.gz -o "$TMP/code.tgz" "$SHA"; echo "$SHA" > "$TMP/CODE_SHA"
+RUN="ssh -p $PORT -o StrictHostKeyChecking=accept-new root@$HOST"
+CMDS=("$RUN mkdir -p /workspace/moqnas"
+      "scp -P $PORT $TMP/code.tgz $TMP/CODE_SHA root@$HOST:/workspace/"
+      "$RUN tar -xzf /workspace/code.tgz -C /workspace/moqnas && cp /workspace/CODE_SHA /workspace/moqnas/"
+      "rsync -az -e 'ssh -p $PORT' data/factory/splits data/factory/catalog data/factory/queue root@$HOST:/workspace/moqnas/data/factory/")
+for c in "${CMDS[@]}"; do if [ "$DRY" = "--dry-run" ]; then echo "[dry-run] $c"; else eval "$c"; fi; done

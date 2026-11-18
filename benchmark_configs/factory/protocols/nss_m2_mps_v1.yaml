@@ -1,0 +1,22 @@
+# NSS-0B, test M2 on the Apple GPU (docs/stages/NSS_Mac_MPS_validation.md): the proposed NSS optimisation recipe
+# shortened to 4 epochs. test_only: its results are pipeline checks, NEVER benchmark labels (MPS != CUDA protocol).
+name: nss_m2_mps
+version: 1
+status: test_only
+fidelity_id: F1
+optimizer: SGD
+learning_rate: 0.1
+weight_decay: 0.0005
+momentum: 0.9
+nesterov: false
+lr_scheduler: cosine
+warmup_epochs: 1
+batch_size: 128
+eval_batch_size: 500
+epochs: 4
+eval_window: 4
+aggregation: last
+precision: fp32
+grad_clip_norm: null
+augmentation: standard_crop_flip
+max_wall_s: 7200

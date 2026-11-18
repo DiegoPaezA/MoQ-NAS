@@ -14,7 +14,7 @@ import time
 
 import torch
 from torch.amp import GradScaler, autocast
-from torch.optim.lr_scheduler import CosineAnnealingLR, MultiStepLR
+from torch.optim.lr_scheduler import CosineAnnealingLR, LambdaLR, MultiStepLR
 
 from core.cnn.master import create_optimizer
 from core.device import check_precision
@@ -33,9 +33,17 @@ class Interrupted(Exception):
     """Raised by the test hook ``stop_after_epoch`` after the checkpoint of that epoch is on disk."""
 
 
-def _scheduler(name, optimizer, epochs):
+def _scheduler(name, optimizer, epochs, warmup_epochs=0):
     if name in (None, "none"):
         return None
+    if name == "cosine" and warmup_epochs:
+        # NSS protocols: linear warmup over the first w epochs (lr_e = base * e / (w + 1), e = 1..w), then cosine
+        # annealing to 0 over the remaining epochs; stepped once per epoch like every other schedule here.
+        w, E = int(warmup_epochs), int(epochs)
+        if not 0 < w < E:
+            raise ValueError("warmup_epochs must be in (0, epochs)")
+        return LambdaLR(optimizer, lambda i: (i + 1) / (w + 1) if i < w else
+                        0.5 * (1.0 + math.cos(math.pi * (i - w) / (E - w))))
     if name == "cosine":
         return CosineAnnealingLR(optimizer, T_max=epochs, eta_min=0)
     if name == "multistep":
@@ -65,7 +73,7 @@ def train_and_validate(model, train_loader, val_loader, protocol, eval_id, devic
 
     model = model.to(dev)
     optimizer = create_optimizer(model, optimizer_params(p))
-    scheduler = _scheduler(p["lr_scheduler"], optimizer, p["epochs"])
+    scheduler = _scheduler(p["lr_scheduler"], optimizer, p["epochs"], p.get("warmup_epochs", 0))
     scaler = GradScaler(dev.type, enabled=True) if precision == "fp16" else None
     criterion = torch.nn.CrossEntropyLoss()
     clip = p["grad_clip_norm"]

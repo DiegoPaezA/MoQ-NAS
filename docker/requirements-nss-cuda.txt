@@ -1,0 +1,6 @@
+# Runtime of the Benchmark Factory worker on CUDA (NSS benchmark). Pinned; torch/torchvision come from the CUDA wheel
+# index chosen at build time (cu128 or newer for RTX 5090 / Blackwell). Versions = the local test environment.
+torch==2.14.1
+torchvision==0.29.1
+numpy==2.2.6
+PyYAML==6.0.1

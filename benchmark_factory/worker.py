@@ -37,7 +37,7 @@ def git_state(repo=ROOT):
             "dirty_digest": ids.sha256_hex(status + "\n" + diff)[:16] if status else None}
 
 
-def preflight(device, allow_dirty, repo=ROOT):
+def preflight(device, allow_dirty, repo=ROOT, provider="local"):
     g = git_state(repo)
     if g["code_sha"] is None:
         raise RuntimeError("preflight: not a git checkout; code_sha is mandatory")
@@ -48,8 +48,15 @@ def preflight(device, allow_dirty, repo=ROOT):
     if dev.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("preflight: CUDA requested but not available")
     env = {**g, "allow_dirty": bool(allow_dirty), "torch": torch.__version__, "python": platform.python_version(),
-           "cuda": torch.version.cuda, "device": str(dev), "host": socket.gethostname(), "provider": "local",
+           "cuda": torch.version.cuda, "device": str(dev), "host": socket.gethostname(), "provider": provider,
            "gpu": torch.cuda.get_device_name(dev) if dev.type == "cuda" else None}
+    if provider == "vastai":                 # instance identity for the cost ledger (set by the onstart script)
+        env["instance_id"] = os.environ.get("NSS_INSTANCE_ID")
+        env["dph_usd"] = float(os.environ["NSS_DPH_USD"]) if os.environ.get("NSS_DPH_USD") else None
+        import shutil
+        env["driver"] = (subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                                        capture_output=True, text=True).stdout.strip() or None
+                         if shutil.which("nvidia-smi") else None)
     return env
 
 
@@ -93,12 +100,13 @@ def source_for(manifest, data_root):
 
 # ------------------------------------------------------------------ worker
 
-def run_one(queue, worker_id, paths, device="cpu", allow_dirty=False, stop_after_epoch=None, now=None):
+def run_one(queue, worker_id, paths, device="cpu", allow_dirty=False, stop_after_epoch=None, now=None,
+            provider="local"):
     """Claim and run one job. Returns (job_id, final_status) or None when the queue is empty.
 
     ``paths``: dict with catalog, splits, protocols, results, checkpoints, data.
     """
-    env = preflight(device, allow_dirty)
+    env = preflight(device, allow_dirty, provider=provider)
     claim = queue.claim(worker_id, now=now)
     if claim is None:
         return None
@@ -149,7 +157,9 @@ def run_one(queue, worker_id, paths, device="cpu", allow_dirty=False, stop_after
               "static": {"params": static["params"], "flops": static["flops"],
                          "flops_counter": static["flops_counter"]},
               "cost": {"wall_s": out["wall_s"], "segments_s": out["segments_s"], "resumed": out["resumed"],
-                       "gpu_mem_peak_mb": out["gpu_mem_peak_mb"], "billable_s": None, "usd": None},
+                       "gpu_mem_peak_mb": out["gpu_mem_peak_mb"], "billable_s": None, "usd": None,
+                       # attributable cost (wall x instance price); the invoice reconciliation happens offline
+                       **({"attributable_usd": out["wall_s"] / 3600 * env["dph_usd"]} if env.get("dph_usd") else {})},
               "env": {**env, "precision": prot["precision"]}, "started_at": started,
               "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     path = write_result(paths["results"], result)

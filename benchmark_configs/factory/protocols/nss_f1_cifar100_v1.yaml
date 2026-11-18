@@ -1,0 +1,23 @@
+# NSS benchmark, fidelity F1 on cifar100 (docs/benchmark_factory/NSS_training_protocol.md). DRAFT: frozen (new file,
+# status frozen) only after Gate N3; labeling campaigns refuse drafts. Data: 10000 of the 45k development pool (stratified, split_seed 2025) / the 5k validation.
+# Precision bf16 is the CUDA proposal (fp32 on the Mac tests); a change of precision is a new protocol.
+name: nss_f1_cifar100
+version: 1
+status: draft
+fidelity_id: F1
+optimizer: SGD
+learning_rate: 0.1
+weight_decay: 0.0005
+momentum: 0.9
+nesterov: false
+lr_scheduler: cosine
+warmup_epochs: 1
+batch_size: 128
+eval_batch_size: 500
+epochs: 25
+eval_window: 25
+aggregation: last
+precision: bf16
+grad_clip_norm: null
+augmentation: standard_crop_flip
+max_wall_s: 15000

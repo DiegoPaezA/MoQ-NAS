@@ -1,4 +1,4 @@
-"""Portable worker: --provider local only in the MVP (N3 adds the GPU provider and its preflight).
+"""Portable worker: --provider local | vastai (the provider only supplies paths and the instance identity).
 
     python scripts/factory/run_worker.py --campaign dry0 --device cpu --max-jobs 3 [--allow-dirty]
 """
@@ -16,7 +16,7 @@ from benchmark_factory.worker import run_one
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--campaign", required=True)
-    ap.add_argument("--provider", choices=("local",), default="local")
+    ap.add_argument("--provider", choices=("local", "vastai"), default="local")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--max-jobs", type=int, default=1)
     ap.add_argument("--max-hours", type=float, default=None)
@@ -29,7 +29,8 @@ def main():
     worker = f"{socket.gethostname()}:{os.getpid()}"
     t0, n = time.time(), 0
     while n < a.max_jobs and (a.max_hours is None or time.time() - t0 < 3600 * a.max_hours):
-        out = run_one(q, worker, p, device=a.device, allow_dirty=a.allow_dirty, stop_after_epoch=a.stop_after_epoch)
+        out = run_one(q, worker, p, device=a.device, allow_dirty=a.allow_dirty, stop_after_epoch=a.stop_after_epoch,
+                      provider=a.provider)
         if out is None:
             break
         print(*out, flush=True)

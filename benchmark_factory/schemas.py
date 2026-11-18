@@ -62,6 +62,8 @@ def validate_protocol(p: dict) -> list:
         e.append("eval_window must be in [1, epochs]")
     if p["lr_scheduler"] not in (None, "none", "cosine", "multistep"):
         e.append("lr_scheduler must be none, cosine or multistep")
+    if "warmup_epochs" in p and (p["lr_scheduler"] != "cosine" or not 0 <= int(p["warmup_epochs"]) < int(p["epochs"])):
+        e.append("warmup_epochs needs lr_scheduler cosine and 0 <= warmup_epochs < epochs")
     if p["augmentation"] not in ("none", "standard_crop_flip"):
         e.append("augmentation must be none or standard_crop_flip")
     return e

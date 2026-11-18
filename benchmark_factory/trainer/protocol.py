@@ -17,6 +17,8 @@ def normalise(p: dict) -> dict:
     for k in ("batch_size", "eval_batch_size", "epochs", "eval_window", "max_wall_s"):
         q[k] = int(q[k])
     q["grad_clip_norm"] = None if q["grad_clip_norm"] is None else float(q["grad_clip_norm"])
+    if "warmup_epochs" in q:          # optional (NSS protocols); absent keeps the content, and the protocol_id, as before
+        q["warmup_epochs"] = int(q["warmup_epochs"])
     q["optimizer"] = str(q["optimizer"])
     return q
 

@@ -1,0 +1,22 @@
+# NSS-0B extra test M4: the F1 CIFAR-10 draft recipe (25 epochs, 10k / 5k) in fp32 on the Apple GPU, to check BEFORE
+# any spending whether 25 epochs separate architectures. test_only: never a benchmark label (MPS fp32 != CUDA bf16).
+name: nss_m4_mps_f1fp32
+version: 1
+status: test_only
+fidelity_id: F1
+optimizer: SGD
+learning_rate: 0.1
+weight_decay: 0.0005
+momentum: 0.9
+nesterov: false
+lr_scheduler: cosine
+warmup_epochs: 1
+batch_size: 128
+eval_batch_size: 500
+epochs: 25
+eval_window: 25
+aggregation: last
+precision: fp32
+grad_clip_norm: null
+augmentation: standard_crop_flip
+max_wall_s: 15000

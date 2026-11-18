@@ -1,0 +1,22 @@
+# N3 pilot protocol (NSS_training_protocol.md §5): the F1 CIFAR-10 draft recipe frozen for the 26 pilot jobs only.
+# Its results are labels OF THIS PROTOCOL (bf16, CUDA). If Gate N3 changes F1, the catalog uses a new protocol file.
+name: nss_pilot_f1_cifar10
+version: 1
+status: frozen
+fidelity_id: F1
+optimizer: SGD
+learning_rate: 0.1
+weight_decay: 0.0005
+momentum: 0.9
+nesterov: false
+lr_scheduler: cosine
+warmup_epochs: 1
+batch_size: 128
+eval_batch_size: 500
+epochs: 25
+eval_window: 25
+aggregation: last
+precision: bf16
+grad_clip_norm: null
+augmentation: standard_crop_flip
+max_wall_s: 15000
