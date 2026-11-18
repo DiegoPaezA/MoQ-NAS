@@ -1,0 +1,55 @@
+# Stage PL, PL-2B (docs/stages/stagePL_design.md §4.3, rule applied after Gate PL-2A, pre-registered). FROZEN before the first run.
+# Dependence/diversity of the H50 observation set: E5 (C5), H50, H50-D (functional dedup), H50-H2 (min_hamming 2), FRZ.
+# Seeds 461-500 (never used). Do not edit.
+name: stagePL_2B
+status: frozen
+frozen: '2026-11-17'
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000, reference: tss_c10_err_flops, role: primary}
+  P-EF12: {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 461-500
+  arms:
+    E5: {variant: sb_reest10_u1nr}
+    H50: {variant: pl2_h50}
+    H50D: {variant: pl2_h50_dedup}
+    H50H2: {variant: pl2_h50_ham2}
+    FRZ: {variant: pl1_frozen_u1nr}
+  neutral_arms: [E5, H50, H50D, H50H2, FRZ]
+lineA:
+  seeds: 461-500
+  arms: {}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_cuts: [R1000, 250, 1000]
+families:
+  DEP:
+  - [H50D, H50]
+  - [H50H2, H50]
+  REF:
+  - [H50D, E5]
+  - [H50H2, E5]
+  - [H50, E5]
+  FRZ:
+  - [H50D, FRZ]
+  - [H50H2, FRZ]
+hypotheses:
+- {id: H-PL2B-D, family: DEP, a: H50D, b: H50, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2B-H2, family: DEP, a: H50H2, b: H50, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2B-D-E5, family: REF, a: H50D, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2B-H2-E5, family: REF, a: H50H2, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2B-H50-E5, family: REF, a: H50, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2B-D-FRZ, family: FRZ, a: H50D, b: FRZ, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL2B-H2-FRZ, family: FRZ, a: H50H2, b: FRZ, primary: P-EF12, secondary: P-EF200}
+interactions:
+- {a: H50, b: E5, inst1: P-EF12, inst2: P-EF200}
+bootstrap: {replicates: 10000, seed: 0, level: 0.95}
