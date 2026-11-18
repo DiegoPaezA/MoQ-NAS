@@ -24,7 +24,9 @@ import stageB1b_campaign as C  # noqa: E402
 import stageB_campaign as SB  # noqa: E402
 
 MATRICES = {"PL1": "stagePL_1.yaml", "PL2A": "stagePL_2A.yaml", "PL2B": "stagePL_2B.yaml",
-            "PL3": "stagePL_3.yaml", "V": "stagePL_V.yaml", "F1": "stagePL_F1.yaml", "F2": "stagePL_F2.yaml"}
+            "PL3": "stagePL_3.yaml", "V": "stagePL_V.yaml", "F1": "stagePL_F1.yaml"}
+# F2 (stagePL_F2.yaml) was pre-registered in docs/stages/stagePL_schedule_design.md §7 but not run: Gate F1 found no
+# candidate. decide_f2 is kept as the frozen decision rule.
 ANALYSIS = os.path.join(ROOT, "data", "benchmarks", "analysis", "stagePL")
 GATES = os.path.join(ANALYSIS, "gates.json")
 CTX = {}
