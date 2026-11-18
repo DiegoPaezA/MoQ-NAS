@@ -80,7 +80,7 @@ def cmd_freeze(a):
     print(json.dumps({k: rec[k] for k in ("matrix_sha256", "jobs")}, indent=1))
 
 
-def _check_frozen():
+def _check_frozen(strict=True):
     mx = C.load_matrix(CTX["MATRIX"])
     fz = os.path.join(CTX["OUT"], "freeze.json")
     if mx.get("status") != "frozen" or not os.path.exists(fz):
@@ -88,9 +88,14 @@ def _check_frozen():
     with open(fz) as f:
         rec = json.load(f)
     if rec["matrix_sha256"] != C.sha(CTX["MATRIX"]) or \
-            any(C.sha(S.var_path(v)) != h for v, h in rec["variants"].items()) or \
-            any(C.sha(os.path.join(ROOT, "benchmarks", f)) != h for f, h in rec["code"].items()):
-        sys.exit("matrix, variants or benchmark code changed since freeze.json")
+            any(C.sha(S.var_path(v)) != h for v, h in rec["variants"].items()):
+        sys.exit("matrix or variants changed since freeze.json")
+    changed = [f for f, h in rec["code"].items() if C.sha(os.path.join(ROOT, "benchmarks", f)) != h]
+    if changed:
+        # runs need the frozen code; the analysis of finished runs only reads their artifacts
+        if strict:
+            sys.exit(f"benchmark code changed since freeze.json: {changed}")
+        print(f"note: benchmark code changed since freeze ({changed}); analysing the stored runs", file=sys.stderr)
     return mx
 
 
@@ -277,7 +282,7 @@ def med(rows, arm, inst, key):
 
 
 def cmd_analyze(a):
-    mx = _check_frozen()
+    mx = _check_frozen(strict=False)
     out = CTX["OUT"]
     os.makedirs(out, exist_ok=True)
     lb, bs = mx["lineB"], mx["bootstrap"]

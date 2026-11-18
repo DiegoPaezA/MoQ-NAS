@@ -23,7 +23,13 @@ the directions, the evaluator and the budget are untouched. Four separable piece
       dedup:     none | genotype | functional   (functional needs a canonical form of the space; TSS provided)
       min_hamming: d >= 1: walking down the ranking, a candidate closer than d (Hamming) to an accepted observation
                  is skipped, until M are accepted or the ranking is exhausted ("diverse" selection)
-      weights:   uniform
+      weights:   uniform        w(a) = 1
+                 rank           w(a_k) proportional to 1 / (k + 1) for the k-th observation of the ranking (Zipf),
+                                rescaled to mean 1 so that sum w = n: the pseudo-count / data ratio is that of the
+                                uniform arm and only the relative weight of the observations changes (PL-3)
+                 rank_permuted  the same multiset of weights, randomly permuted over the observations (control:
+                                weight shape without quality information). The permutation uses its own generator
+                                seeded by (generation, individual, n evaluated): no engine random number is consumed
       match_entropy: elites -> concentration control: after estimation, the PMF of individual i is tempered
                  (p ~ q^tau, one tau per individual, found by bisection) so that its mean normalised entropy equals
                  that of the S5 estimate from the K direction elites at the same update. Shape (which operations are
@@ -40,7 +46,7 @@ import numpy as np
 
 DATA = ("elites", "evaluated")
 DEDUP = ("none", "genotype", "functional")
-WEIGHTS = ("uniform",)
+WEIGHTS = ("uniform", "rank", "rank_permuted")
 
 
 def _tss_canonical(x):
@@ -112,9 +118,17 @@ def select(X, cfg, canonical=None):
     return X[keep]
 
 
-def weights(X, cfg):
-    """Observation weights w(a); uniform in PL-2."""
-    return np.ones(len(X), dtype=float)
+def weights(X, cfg, key=None):
+    """Observation weights w(a) for a ranked observation array X (best first). Mean 1 for every scheme."""
+    n = len(X)
+    kind = cfg.get("weights", "uniform")
+    if kind == "uniform" or n == 0:
+        return np.ones(n, dtype=float)
+    w = 1.0 / np.arange(1, n + 1, dtype=float)
+    w *= n / w.sum()
+    if kind == "rank_permuted":
+        w = np.random.default_rng(key).permutation(w)
+    return w
 
 
 def weighted_counts(X, w, F):
@@ -258,7 +272,7 @@ def install(engine, cfg, stageB_cfg) -> dict | None:
             X = candidates(engine, cfg, i, state, n_rank)
             if filtering:
                 X = select(X, cfg, canonical)
-            w = weights(X, cfg)
+            w = weights(X, cfg, key=[int(engine.current_gen), int(i), int(len(engine.eval_func._trace))])
             # the exact S5 expression (stageB.reestimate) on the weighted counts: with data: elites, M = K and
             # uniform weights the counts equal the S5 counts and the update is bit-identical to C5
             newP[i] = reestimate(P[i], weighted_counts(X, w, F), alpha, lam, floor)

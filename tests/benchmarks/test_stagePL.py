@@ -102,6 +102,32 @@ class Pure(unittest.TestCase):
                     self.assertTrue(np.all(Q[l][:, None][gt.any(1)] >= 0) and
                                     np.all((Q[l][:, None] >= Q[l][None, :] - 1e-15)[gt]))
 
+    def test_rank_weights(self):
+        """PL-3 weights: mean 1 (prior/data ratio of the uniform arm), decreasing with the rank, permuted control
+        with the same multiset; the weighted estimator stays normalised and recovers weighted marginals."""
+        rng = np.random.RandomState(5)
+        for n in (1, 5, 50, 137):
+            X = rng.randint(0, 4, (n, 7))
+            w = PL.weights(X, {"weights": "rank"})
+            self.assertAlmostEqual(w.mean(), 1.0, places=12)
+            self.assertTrue(np.all(np.diff(w) <= 0))
+            wp = PL.weights(X, {"weights": "rank_permuted"}, key=[3, 1, n])
+            np.testing.assert_allclose(np.sort(wp), np.sort(w))
+            np.testing.assert_array_equal(wp, PL.weights(X, {"weights": "rank_permuted"}, key=[3, 1, n]))
+            P = PL.estimate(X, w, 4, 1.0, 0.0025)
+            np.testing.assert_allclose(P.sum(-1), 1.0, atol=1e-12)
+        # all mass on the top-ranked half recovers its marginals better than uniform weighting
+        top = np.zeros((200, 3), int)
+        bot = np.ones((200, 3), int)
+        X = np.vstack([top, bot])
+        Pr = PL.estimate(X, PL.weights(X, {"weights": "rank"}), 2, 1.0, 1e-6)
+        Pu = PL.estimate(X, PL.weights(X, {}), 2, 1.0, 1e-6)
+        self.assertGreater(Pr[0, 0], 0.8)
+        self.assertAlmostEqual(Pu[0, 0], 0.5, places=6)
+        # neutral: random ranking -> rank weights concentrate only through the smaller effective sample size
+        ess = lambda w: w.sum() ** 2 / (w ** 2).sum()  # noqa: E731
+        self.assertLess(ess(PL.weights(np.zeros((50, 1)), {"weights": "rank"})), 50 / 3)
+
     def test_small_samples(self):
         X = np.array([[1, 2]])
         P = PL.estimate(X, PL.weights(X, {}), 3, 1.0, 0.001)
@@ -118,7 +144,7 @@ class Pure(unittest.TestCase):
         sb = {"variation": {"operator": "uniform1_nr", "fraction": 0.5}, "update": {"rule": "reest", "alpha": 1.0, "laplace": 1.0}}
         PL.validate({"data": "evaluated", "M": 50, "dedup": "functional", "min_hamming": 2}, sb)
         for bad in ({"data": "x", "M": 5}, {"data": "elites", "M": 0}, {"data": "elites", "M": 5, "dedup": "exact"},
-                    {"data": "elites", "M": 5, "foo": 1}, {"data": "elites", "M": 5, "weights": "rank"}):
+                    {"data": "elites", "M": 5, "foo": 1}, {"data": "elites", "M": 5, "weights": "zipf"}):
             with self.assertRaises(ValueError):
                 PL.validate(bad, sb)
         with self.assertRaises(ValueError):

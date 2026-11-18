@@ -1,0 +1,52 @@
+# Stage PL, PL-3 (docs/stages/stagePL_design.md amendment 2, after Gate PL-2, pre-registered). FROZEN before the first run.
+# Quality weighting of the H50 observations: E5 (C5), H50 (uniform), H50R (rank weights), H50RP (permuted rank weights), FRZ.
+# Seeds 531-570 (never used). Do not edit.
+name: stagePL_3
+status: frozen
+frozen: '2026-11-17'
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000, reference: tss_c10_err_flops, role: primary}
+  P-EF12: {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 531-570
+  arms:
+    E5: {variant: sb_reest10_u1nr}
+    H50: {variant: pl2_h50}
+    H50R: {variant: pl3_h50_rank}
+    H50RP: {variant: pl3_h50_rankperm}
+    FRZ: {variant: pl1_frozen_u1nr}
+  neutral_arms: [E5, H50, H50R, H50RP, FRZ]
+lineA:
+  seeds: 531-570
+  arms: {}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_cuts: [R1000, 250, 1000]
+families:
+  W:
+  - [H50R, H50]
+  - [H50R, H50RP]
+  REF:
+  - [H50R, E5]
+  - [H50, E5]
+  FRZ:
+  - [H50R, FRZ]
+hypotheses:
+- {id: H-PL3-W, family: W, a: H50R, b: H50, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL3-Q, family: W, a: H50R, b: H50RP, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL3-E5, family: REF, a: H50R, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL3-H50-E5, family: REF, a: H50, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-PL3-FRZ, family: FRZ, a: H50R, b: FRZ, primary: P-EF12, secondary: P-EF200}
+interactions:
+- {a: H50R, b: H50, inst1: P-EF12, inst2: P-EF200}
+- {a: H50, b: E5, inst1: P-EF12, inst2: P-EF200}
+bootstrap: {replicates: 10000, seed: 0, level: 0.95}
