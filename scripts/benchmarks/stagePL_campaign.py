@@ -199,7 +199,10 @@ def set_metrics(mx, arms, neutral=False, gmax=None):
 # ------------------------------------------------------------------------------------------ classification --
 
 def _row(con, fam, inst, a_, b_, u, metric="igd_plus"):
-    return C._get(con, fam, inst, a_, b_, u, metric)
+    for r in con:
+        if (r["family"], r["instance"], r["a"], r["b"], str(r["U"]), r["metric"]) == (fam, inst, a_, b_, str(u), metric):
+            return r
+    raise KeyError((fam, inst, a_, b_, u, metric))
 
 
 def classify(con, fam, a_, b_, primary, secondary, rule="pl2"):
