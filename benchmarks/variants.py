@@ -74,7 +74,9 @@ OPTIONAL = {"nsga2": dict(_DEDUP),
             "moqnas": {"ref_dir_geometry": "engine", "ref_dir_rotation": "none", **_DEDUP,
                        "ref_dir_count": None,
                        # Stage B: S1/S2 variation and S3/S5 update rules (benchmarks.stageB); absent = original.
-                       "stageB": None},
+                       "stageB": None,
+                       # Stage CL: contextual sampling models of the quantum individuals (benchmarks.stageCL).
+                       "stageCL": None},
             "moead": dict(_DEDUP),
             "moead_zl2007": dict(_DEDUP)}
 
@@ -203,6 +205,8 @@ def validate_variant(variant: dict) -> None:
         raise ValueError("pop_crossover_method must be a list of operator names")
     from benchmarks.stageB import validate as validate_stageB
     validate_stageB(option(variant, "stageB"))
+    from benchmarks.stageCL import validate as validate_stageCL
+    validate_stageCL(option(variant, "stageCL"))
 
 
 def option(variant: dict, key: str):
@@ -450,6 +454,8 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
             ref_dir_count=option(variant, "ref_dir_count"))
     if dedup:
         engine.setup_duplicate_elimination(option(variant, "duplicate_retry_limit"))
+    from benchmarks.stageCL import install as install_stageCL   # before stageB: U1-NR sees the CL draws
+    install_stageCL(engine, option(variant, "stageCL"), option(variant, "stageB"))
     from benchmarks.stageB import install as install_stageB
     install_stageB(engine, option(variant, "stageB"))
     return engine
@@ -580,6 +586,8 @@ def effective_parameters(engine) -> dict:
         eff["ref_dir_count"] = int(engine.ref_dir_count)
     if getattr(engine, "_stageB", None) is not None:         # only reported when active
         eff["stageB"] = engine._stageB["config"]
+    if getattr(engine, "_stageCL", None) is not None:        # only reported when active
+        eff["stageCL"] = engine._stageCL["config"]
     return eff
 
 
@@ -637,6 +645,7 @@ def verify_effective(variant: dict, effective: dict, budget: int) -> list:
     check("eliminate_duplicates", option(variant, "eliminate_duplicates"), effective.get("eliminate_duplicates", False))
     check("duplicate_retry_limit", option(variant, "duplicate_retry_limit"), effective.get("duplicate_retry_limit"))
     check("stageB", option(variant, "stageB"), effective.get("stageB"))
+    check("stageCL", option(variant, "stageCL"), effective.get("stageCL"))
     if variant["freeze_pmf"]:
         check("pmf_updates_scheduled (freeze_pmf)", 0, effective["pmf_updates_scheduled"])
     else:
