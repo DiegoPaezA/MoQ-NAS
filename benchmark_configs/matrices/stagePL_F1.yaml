@@ -1,0 +1,60 @@
+# Final Stage PL schedule, F1 (docs/stages/stagePL_schedule_design.md §6, pre-registered). FROZEN before the first run.
+# C5 (E5), H50 and the two progress-dependent observation sets S1 (switch at U = 200) and S2 (log ramp 100 -> 400).
+# Seeds 601-660 (never used). Do not edit.
+name: stagePL_F1
+status: frozen
+frozen: '2026-11-18'
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000, reference: tss_c10_err_flops, role: safety}
+  P-EF12: {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: primary}
+neutral_protocol: tss_c10_err_flops
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 601-660
+  arms:
+    E5: {variant: sb_reest10_u1nr}
+    H50: {variant: pl2_h50}
+    S1: {variant: plf_s1_switch200}
+    S2: {variant: plf_s2_ramp100_400}
+  neutral_arms: [E5, H50, S1, S2]
+lineA:
+  seeds: 601-660
+  arms: {}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_cuts: [R1000, 100, 250, 500, 1000]
+families:
+  SCH:
+  - [S1, E5]
+  - [S2, E5]
+  - [H50, E5]
+  SH:
+  - [S1, H50]
+  - [S2, H50]
+hypotheses:
+- {id: H-F1-S1, family: SCH, a: S1, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-F1-S2, family: SCH, a: S2, b: E5, primary: P-EF12, secondary: P-EF200}
+- {id: H-F1-H50, family: SCH, a: H50, b: E5, primary: P-EF12, secondary: P-EF200}
+gateF1:
+  candidates: [S1, S2]
+  reference: E5
+  endpoint_arm: H50
+  primary: P-EF12
+  safety: P-EF200
+  G1: {U: 1000, ratio_max: 0.90, ci95_hi_max: 1.00, a12_min: 0.60}
+  G2: {cuts: [100, 250], ratio_max: 1.05}
+  G3: {U: 1000, ratio_max: 1.05}
+  G4: {R1000_ratio_max: 1.00, requests_ratio_max: 1.10}
+  G5: neutral_concentration_le_max_of_E5_H50
+  tie_break: geometric mean of X/E5 ratios at U100, U250, U1000, R1000 on both instances (lower wins)
+interactions:
+- {a: S1, b: E5, inst1: P-EF12, inst2: P-EF200}
+- {a: S2, b: E5, inst1: P-EF12, inst2: P-EF200}
+bootstrap: {replicates: 10000, seed: 0, level: 0.95, level_noninferiority: 0.95}

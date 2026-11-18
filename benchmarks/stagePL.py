@@ -30,6 +30,16 @@ the directions, the evaluator and the budget are untouched. Four separable piece
                  rank_permuted  the same multiset of weights, randomly permuted over the observations (control:
                                 weight shape without quality information). The permutation uses its own generator
                                 seeded by (generation, individual, n evaluated): no engine random number is consumed
+      schedule:  progress-dependent observation set (final Stage PL schedule, docs/stages/stagePL_schedule_design.md).
+                 With U = number of distinct architectures evaluated before the update (evaluator trace: past only),
+                 the counts are the convex combination
+                     c_i(U) = (1 - s(U)) c_i^E + s(U) c_i^D,
+                 c^E = counts of the K direction elites of the update pool (the exact S5 / C5 set), c^D = counts of
+                 the configured set (data: evaluated, M). Total mass K + (M - K) s(U), i.e. M(U) = 5 + 45 s(U) for
+                 K = 5, M = 50. s = 0 uses c^E alone (bit-identical to C5), s = 1 uses c^D alone (bit-identical to
+                 the unscheduled arm).
+                     {kind: switch, U_switch: u}           s(U) = 1[U >= u]                         (S1)
+                     {kind: ramp, U_start: a, U_end: b}    s(U) = clip(log(U/a) / log(b/a), 0, 1)   (S2)
       match_entropy: elites -> concentration control: after estimation, the PMF of individual i is tempered
                  (p ~ q^tau, one tau per individual, found by bisection) so that its mean normalised entropy equals
                  that of the S5 estimate from the K direction elites at the same update. Shape (which operations are
@@ -47,6 +57,7 @@ import numpy as np
 DATA = ("elites", "evaluated")
 DEDUP = ("none", "genotype", "functional")
 WEIGHTS = ("uniform", "rank", "rank_permuted")
+SCHEDULES = ("switch", "ramp")
 
 
 def _tss_canonical(x):
@@ -66,7 +77,7 @@ def validate(cfg, stageB_cfg=None) -> None:
         return
     if not isinstance(cfg, dict):
         raise ValueError("stagePL must be a mapping or null")
-    extra = set(cfg) - {"data", "M", "laplace", "dedup", "min_hamming", "weights", "match_entropy"}
+    extra = set(cfg) - {"data", "M", "laplace", "dedup", "min_hamming", "weights", "match_entropy", "schedule"}
     if extra:
         raise ValueError(f"unknown stagePL keys {sorted(extra)}")
     if cfg.get("data") not in DATA:
@@ -83,15 +94,52 @@ def validate(cfg, stageB_cfg=None) -> None:
         raise ValueError(f"stagePL.weights must be one of {WEIGHTS}")
     if cfg.get("match_entropy") not in (None, "elites"):
         raise ValueError("stagePL.match_entropy must be 'elites' or absent")
+    if "schedule" in cfg:
+        validate_schedule(cfg["schedule"])
+        if cfg["data"] != "evaluated" or any(k in cfg for k in ("laplace", "dedup", "min_hamming", "match_entropy")) \
+                or cfg.get("weights", "uniform") != "uniform":
+            raise ValueError("stagePL.schedule combines only with data: evaluated, M and uniform weights")
     if stageB_cfg is not None:
         upd = (stageB_cfg or {}).get("update") or {}
         if upd.get("rule") != "reest":
             raise ValueError("stagePL requires stageB.update.rule: reest")
 
 
+def validate_schedule(sch) -> None:
+    if not isinstance(sch, dict) or sch.get("kind") not in SCHEDULES:
+        raise ValueError(f"stagePL.schedule.kind must be one of {SCHEDULES}")
+    if sch["kind"] == "switch":
+        if set(sch) != {"kind", "U_switch"} or not isinstance(sch["U_switch"], int) or sch["U_switch"] < 0:
+            raise ValueError("schedule switch needs exactly an integer U_switch >= 0")
+    else:
+        if set(sch) != {"kind", "U_start", "U_end"} or not all(isinstance(sch[k], int) for k in ("U_start", "U_end")) \
+                or not 0 < sch["U_start"] < sch["U_end"]:
+            raise ValueError("schedule ramp needs integers 0 < U_start < U_end")
+
+
 # --------------------------------------------------------------------------------------------------
 # Pure pieces (unit-tested with arbitrary L, F)
 # --------------------------------------------------------------------------------------------------
+
+def schedule_weight(U, sch) -> float:
+    """s(U) in [0, 1], non-decreasing in U (U = distinct architectures evaluated before the update)."""
+    if sch["kind"] == "switch":
+        return 1.0 if U >= sch["U_switch"] else 0.0
+    a, b = float(sch["U_start"]), float(sch["U_end"])
+    if U <= a:
+        return 0.0
+    if U >= b:
+        return 1.0
+    return float(np.log(U / a) / np.log(b / a))
+
+
+def mix_counts(CE, CD, s):
+    """(1 - s) CE + s CD, returning the operand itself at the endpoints (exact identity, no float round-off)."""
+    if s <= 0.0:
+        return CE
+    if s >= 1.0:
+        return CD
+    return (1.0 - s) * CE + s * CD
 
 def select(X, cfg, canonical=None):
     """Filter a ranked observation array X (n, L) and keep at most M rows, preserving the ranking order."""
@@ -268,7 +316,23 @@ def install(engine, cfg, stageB_cfg) -> dict | None:
         n_rank = M if not filtering else 10 ** 9      # filtering walks down the full ranking
         recs = []
         newP = np.array(P, copy=True)
+        sch = cfg.get("schedule")
+        if sch is not None:
+            from benchmarks.stageB import _direction_elites
+            U = int(len(_evaluated(engine, state)[0]))
+            s = schedule_weight(U, sch)
         for i in range(Nq):
+            if sch is not None:
+                K = int(qn.k_elites)
+                E = np.asarray(qn.current_pop[_direction_elites(qn.moea_helper, qn.current_pop_objs, i, K)], dtype=int)
+                CE = weighted_counts(E, np.ones(len(E)), F)
+                X = candidates(engine, cfg, i, state, M) if s > 0 else E
+                CD = weighted_counts(X, np.ones(len(X)), F) if s > 0 else CE
+                newP[i] = reestimate(P[i], mix_counts(CE, CD, s), alpha, lam, floor)
+                d = set_diagnostics(X if s >= 1 else (E if s <= 0 else np.vstack([E, X])), canonical)
+                recs.append({"g": int(engine.current_gen), "i": int(i), **d, "entropy": mean_entropy(newP[i]),
+                             "U": U, "s": s, "mass": float(mix_counts(CE, CD, s).sum(-1).mean())})
+                continue
             X = candidates(engine, cfg, i, state, n_rank)
             if filtering:
                 X = select(X, cfg, canonical)

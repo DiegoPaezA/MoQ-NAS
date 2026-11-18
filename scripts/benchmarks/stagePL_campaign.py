@@ -24,7 +24,7 @@ import stageB1b_campaign as C  # noqa: E402
 import stageB_campaign as SB  # noqa: E402
 
 MATRICES = {"PL1": "stagePL_1.yaml", "PL2A": "stagePL_2A.yaml", "PL2B": "stagePL_2B.yaml",
-            "PL3": "stagePL_3.yaml", "V": "stagePL_V.yaml"}
+            "PL3": "stagePL_3.yaml", "V": "stagePL_V.yaml", "F1": "stagePL_F1.yaml", "F2": "stagePL_F2.yaml"}
 ANALYSIS = os.path.join(ROOT, "data", "benchmarks", "analysis", "stagePL")
 GATES = os.path.join(ANALYSIS, "gates.json")
 CTX = {}
@@ -273,6 +273,74 @@ def read_gate(stage):
     return None
 
 
+# ------------------------------------------------- final schedule stage (docs/stages/stagePL_schedule_design.md) --
+
+def _r(con, fam, inst, a_, b_, u):
+    r = _row(con, fam, inst, a_, b_, u)
+    return {"ratio": float(r["ratio_medians"]), "ci95": [float(r["ratio_ci95_lo"]), float(r["ratio_ci95_hi"])],
+            "p_holm": float(r["p_holm"]), "a12": float(r["a12_a_better"])}
+
+
+def gate_f1(mx, con, res):
+    """Design §6: G1-G5 for each candidate; candidate = all pass; tie-break by geometric mean of 8 ratios."""
+    g = mx["gateF1"]
+    fam = next(f for f, pl in mx["families"].items() if [g["candidates"][0], g["reference"]] in [list(x) for x in pl])
+    ref, pri, saf = g["reference"], g["primary"], g["safety"]
+    med_ = res["medians"]
+    out = {"candidates": {}}
+    for X in g["candidates"]:
+        R = {f"{inst}_{u}": _r(con, fam, inst, X, ref, u) for inst in (pri, saf) for u in ("R1000", 100, 250, 500, 1000)}
+        G1 = (R[f"{pri}_1000"]["ratio"] <= g["G1"]["ratio_max"] and R[f"{pri}_1000"]["ci95"][1] < g["G1"]["ci95_hi_max"]
+              and R[f"{pri}_1000"]["a12"] >= g["G1"]["a12_min"])
+        G2 = all(R[f"{inst}_{u}"]["ratio"] <= g["G2"]["ratio_max"] for inst in (pri, saf) for u in g["G2"]["cuts"])
+        G3 = R[f"{saf}_1000"]["ratio"] <= g["G3"]["ratio_max"]
+        req = {inst: med_[f"{inst}|{X}"]["requests_to_U1000"] / med_[f"{inst}|{ref}"]["requests_to_U1000"]
+               for inst in (pri, saf)}
+        G4 = R[f"{pri}_R1000"]["ratio"] <= g["G4"]["R1000_ratio_max"] and all(v <= g["G4"]["requests_ratio_max"]
+                                                                            for v in req.values())
+        cX = med_[f"neutral|{X}"]["neutral_concentration"]
+        cmax = max(med_[f"neutral|{ref}"]["neutral_concentration"], med_[f"neutral|{g['endpoint_arm']}"]["neutral_concentration"])
+        G5 = cX <= cmax
+        gm = float(np.exp(np.mean([np.log(R[f"{inst}_{u}"]["ratio"]) for inst in (pri, saf)
+                                   for u in ("R1000", 100, 250, 1000)])))
+        out["candidates"][X] = {"ratios": R, "requests_ratio": req, "neutral_concentration": cX,
+                                "neutral_concentration_max_E5_H50": cmax, "geo_mean": gm,
+                                "G1": G1, "G2": G2, "G3": G3, "G4": G4, "G5": G5, "pass": all((G1, G2, G3, G4, G5))}
+    ok = [X for X, v in out["candidates"].items() if v["pass"]]
+    out["candidate"] = min(ok, key=lambda X: out["candidates"][X]["geo_mean"]) if ok else None
+    out["decision"] = (f"CANDIDATE {out['candidate']} -> F2" if ok else
+                       "NO CANDIDATE: line closed after F1, C5 kept (result C)")
+    return out
+
+
+def decide_f2(mx, con, rows, res):
+    """Design §7: O1-O4 and the A / B / C classification for the frozen candidate X vs E5."""
+    d = mx["decisionF2"]
+    X, ref, pri, saf, fam = d["candidate"], d["reference"], d["primary"], d["safety"], d["family"]
+    bs = mx["bootstrap"]
+    med_ = res["medians"]
+
+    def ni(inst, u):
+        key = f"igd_plus_U{u}"
+        x = [float(r[key]) for r in rows if r["instance"] == inst and r["arm"] == X]
+        y = [float(r[key]) for r in rows if r["instance"] == inst and r["arm"] == ref]
+        pt, lo, hi = C.ratio_ci(x, y, 0.95, bs["replicates"], bs["seed"])
+        _, lo99, hi99 = C.ratio_ci(x, y, 0.99, bs["replicates"], bs["seed"])
+        return {"ratio": pt, "ci95": [lo, hi], "ci99_descriptive": [lo99, hi99], "met": bool(hi < d["margin"])}
+    R = {f"{inst}_{u}": _r(con, fam, inst, X, ref, u) for inst in (pri, saf) for u in ("R1000", 100, 250, 500, 1000)}
+    O1 = {inst: ni(inst, 250) for inst in (pri, saf)}
+    O2 = R[f"{pri}_1000"]["ratio"] <= 0.95 and R[f"{pri}_1000"]["p_holm"] < 0.05
+    O3 = ni(saf, 1000)
+    req = {inst: med_[f"{inst}|{X}"]["requests_to_U1000"] / med_[f"{inst}|{ref}"]["requests_to_U1000"] for inst in (pri, saf)}
+    O4 = R[f"{pri}_R1000"]["ratio"] <= 1.00 and all(v <= 1.10 for v in req.values())
+    O1m = all(v["met"] for v in O1.values())
+    partial = any(R[f"{inst}_{u}"]["ratio"] <= 0.95 and R[f"{inst}_{u}"]["p_holm"] < 0.05
+                  for inst in (pri, saf) for u in ("R1000", 250, 1000))
+    cls = "A" if (O1m and O2 and O3["met"] and O4) else ("B" if (O2 or partial) else "C")
+    return {"candidate": X, "ratios": R, "O1_early_noninferiority": O1, "O1": O1m, "O2_final_improvement": O2,
+            "O3_safety_noninferiority": O3, "O4_efficiency": O4, "requests_ratio": req, "class": cls}
+
+
 # ----------------------------------------------------------------------------------------------- analysis --
 
 def med(rows, arm, inst, key):
@@ -342,9 +410,16 @@ def cmd_analyze(a):
         m = {f"neutral_{k}": med(neu, arm, "P-EF200", k) for k in keys_l}
         m.update({f"neutral_set_{k}": med(sets, arm, "neutral", k) for k in keys_set} if sets else {})
         res["medians"][f"neutral|{arm}"] = m
+    if "gateF1" in mx:
+        res["gateF1"] = gate_f1(mx, con, res)
+    if "decisionF2" in mx:
+        res["decisionF2"] = decide_f2(mx, con, rows, res)
     with open(os.path.join(out, "results.json"), "w") as f:
         json.dump(res, f, indent=1, default=float)
     print(json.dumps(res["classes"], indent=1, default=float))
+    for k in ("gateF1", "decisionF2"):
+        if k in res:
+            print(k, json.dumps(res[k], indent=1, default=float))
     if "interactions" in res:
         print(json.dumps(res["interactions"], indent=1))
 
