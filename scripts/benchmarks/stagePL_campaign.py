@@ -313,6 +313,15 @@ def cmd_analyze(a):
         res["classes"][h["id"]] = dict(classify(con, h["family"], h["a"], h["b"], h["primary"], h["secondary"],
                                                 h.get("rule", "pl2")),
                                        contrast=f"{h['a']}/{h['b']}")
+    for h in mx["hypotheses"]:
+        if "noninferiority" in h:                      # formal non-inferiority on the secondary instance (99% CI)
+            inst = h["secondary"]
+            x = [float(r["igd_plus_U1000"]) for r in rows if r["instance"] == inst and r["arm"] == h["a"]]
+            y = [float(r["igd_plus_U1000"]) for r in rows if r["instance"] == inst and r["arm"] == h["b"]]
+            pt, lo, hi = C.ratio_ci(x, y, bs.get("level_noninferiority", 0.99), bs["replicates"], bs["seed"])
+            res["classes"][h["id"]]["noninferiority"] = {"instance": inst, "margin": h["noninferiority"],
+                                                         "ratio": pt, "ci99": [lo, hi],
+                                                         "met": bool(hi < h["noninferiority"])}
     for it in mx.get("interactions", []):
         res.setdefault("interactions", {})[f"{it['a']}/{it['b']}"] = interaction(
             rows, it["a"], it["b"], it["inst1"], it["inst2"], bs["replicates"], bs["seed"])
