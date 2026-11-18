@@ -100,6 +100,8 @@ class MOEAD(NSGA2):
         self.z = None           # ideal point (M,), minimisation form
         self.replacements = 0
         self._evaluated_keys = set()
+        # Identity used by the duplicate elimination: the genotype (NSS-0 installs the canonical arch_id).
+        self._dedup_key = tuple
         self.dedup_stats = ({"generations": 0, "candidate_children": 0, "rejected_children": 0,
                              "forced_duplicates": 0, "initial_redraws": 0}
                             if self.eliminate_duplicates else None)
@@ -152,13 +154,13 @@ class MOEAD(NSGA2):
         seen = set()
         for i in range(len(self.population)):
             redraws = 0
-            while tuple(self.population[i]) in seen:
+            while self._dedup_key(self.population[i]) in seen:
                 if redraws >= self.duplicate_retry_limit * len(self.population):
                     raise RuntimeError("cannot draw a duplicate-free initial population")
                 self.population[i] = np.random.randint(0, len(self.fn_list), size=self.population.shape[1])
                 redraws += 1
             self.dedup_stats["initial_redraws"] += redraws
-            seen.add(tuple(self.population[i]))
+            seen.add(self._dedup_key(self.population[i]))
 
     def generate_offspring(self):
         raise RuntimeError("MOEA/D breeds and evaluates child by child in _generation()")
@@ -184,7 +186,7 @@ class MOEAD(NSGA2):
         for attempt in range(self.duplicate_retry_limit):
             disc, cont = self._breed_once(i)
             self.dedup_stats["candidate_children"] += 1
-            key = tuple(disc)
+            key = self._dedup_key(disc)
             if key not in self._evaluated_keys and key not in pending:
                 return disc, cont
             if attempt < self.duplicate_retry_limit - 1:
@@ -218,7 +220,7 @@ class MOEAD(NSGA2):
             self.population, self.pop_params = pop, params
         ids = [f"{self.current_gen}_{i}" for i in owners]
         self._record_evaluated(children, fits, ids)
-        self._evaluated_keys.update(tuple(c) for c in children)
+        self._evaluated_keys.update(self._dedup_key(c) for c in children)
         return fits, ids
 
     def _update(self, i, disc, cont, fit, cid):
@@ -249,7 +251,7 @@ class MOEAD(NSGA2):
             kids, pending = [], set()
             for i in range(N):
                 disc, cont = self._breed(i, pending)
-                pending.add(tuple(disc))
+                pending.add(self._dedup_key(disc))
                 kids.append((disc, cont))
             fits, ids = self._evaluate_children([k[0] for k in kids], [k[1] for k in kids], list(range(N)))
             for i, (disc, cont) in enumerate(kids):
@@ -269,7 +271,7 @@ class MOEAD(NSGA2):
             self.fitnesses = self.evaluate_population()                    # Step 1.3, once
             self.population_ids = [f"0_{i}" for i in range(self.population_size)]
             self._record_evaluated(self.population, self.fitnesses, self.population_ids)
-            self._evaluated_keys.update(tuple(x) for x in self.population)
+            self._evaluated_keys.update(self._dedup_key(x) for x in self.population)
             self.z = to_minimization(self.fitnesses, self.objective_senses).min(axis=0)   # Step 1.4
             self.best_so_far = np.max(self.fitnesses[:, 0])
             self.last_best_so_far = self.best_so_far

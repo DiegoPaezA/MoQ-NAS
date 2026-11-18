@@ -1,0 +1,20 @@
+# NSS-0 (docs/stages/NSS0_design.md): integration protocol of NSS-v1a in the competitive engine.
+# The error is SYNTHETIC (benchmarks.nss.SyntheticBackend, an explicit function of arch_id): it validates the
+# pipeline and is not an accuracy. FLOPs are the real F0 of NSS-v1a (CIFAR-10 input, 10 classes).
+# B_dist in canonical architectures: at most 1000 distinct arch_id; request cap and engine horizon 3000.
+name: nss_v1a_synthetic_flops__dist1000_cap3000
+source: own; integration only (synthetic_not_a_label)
+space: nss_v1a
+input_shape: [3, 32, 32]
+num_classes: 10
+evaluator: {kind: synthetic, salt: nss-syn-v1}
+objectives:
+- name: val_accuracy
+  column: val_accuracy
+- name: flops_m
+  column: flops_m
+budget: 3000
+budget_currency: distinct
+distinct_budget: 1000
+identity: canonical
+allow_test_in_search: false

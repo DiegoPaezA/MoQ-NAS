@@ -122,6 +122,11 @@ SPACES = {s.name: s for s in (NATS_TSS, NATS_SSS)}
 
 
 def get_space(name: str) -> BenchmarkSpace:
+    if name == "nss_v1a":
+        # Native space (NSS-0): not tabular, genotype -> architecture is many-to-one (skip synonyms); the
+        # descriptor and its canonical identity live in benchmarks.nss (imported lazily: it needs torch for F0).
+        from benchmarks.nss import NSSSpace
+        return NSSSpace()
     try:
         return SPACES[name]
     except KeyError:

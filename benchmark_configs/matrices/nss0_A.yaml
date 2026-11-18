@@ -1,0 +1,37 @@
+# NSS-0A (docs/stages/NSS0_design.md §5): integration of NSS-v1a in the competitive engine, CPU, synthetic error.
+# FROZEN before the first run. Not a competitive comparison: IGD+/HV on the synthetic error carry no NAS meaning.
+# Seeds 2001-2005 (never used; 1001-1030 stay reserved). Do not edit.
+name: nss0_A
+status: frozen
+frozen: '2026-11-18'
+protocol: nss_v1a_synthetic_flops__dist1000_cap3000
+reserved_seeds: 1001-1030
+seeds: 2001-2005
+arms:
+  C5: {variant: sb_reest10_u1nr}
+  NSGA2: {variant: nss0_nsga2_dedup}
+  NSGA3: {variant: nss0_nsga3_dedup}
+  MOEAD: {variant: nss0_moead_dedup}
+  RS: {variant: random_search}
+neutral_arms: [C5]                 # neutral control: i.i.d. U(0,1) objectives per arch_id
+stress:                            # identity stress: C5 engine with a skip-heavy initial PMF (test configuration, not a method)
+  arm: C5_skip85
+  base: sb_reest10_u1nr
+  initial_pmf_skip: 0.85
+resume_check:                      # crash after this generation, resume, compare with the continuous run of seed 2001
+  arms: [C5, NSGA2, NSGA3, MOEAD]
+  seed: 2001
+  crash_generation: 20
+build_check: {per_run: 20}         # evaluated architectures rebuilt with torch per run: params == F0, finite forward
+tss_regression:                    # TSS C5 rerun against the stored Stage PL F1 trace (bit-identical)
+  protocol: tss_c10_err12_flops__dist1000_cap2000
+  variant: sb_reest10_u1nr
+  seed: 601
+  stored: data/benchmarks/runs/stagePL_F1/tss_c10_err12_flops__dist1000_cap2000/sb_reest10_u1nr/seed_601
+gate:
+  G1: all runs status ok
+  G2: no invalid architecture (decode, validate, rebuild sample)
+  G3: canonical identity (rows = first-request arch_id index; backend calls = distinct; U counted in arch_id)
+  G4: resumed == continuous (trace, archive, counters)
+  G5: TSS C5 unchanged (unit suite, baseline manifest, bit-identical rerun)
+  G6: archive and counters rebuilt from the trace

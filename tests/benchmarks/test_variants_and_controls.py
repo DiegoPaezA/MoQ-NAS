@@ -82,7 +82,12 @@ class SchemaAndEffectiveParameters(unittest.TestCase):
 
     def test_every_shipped_config_validates(self):
         for p in glob.glob(os.path.join(ROOT, "benchmark_configs", "protocols", "*.yaml")):
-            V.validate_protocol(V.load_yaml(p))
+            proto = V.load_yaml(p)
+            if proto.get("space") == "nss_v1a":   # native space: its own runner and validator (NSS-0)
+                from benchmarks.nss_run import validate_protocol as validate_nss
+                validate_nss(proto)
+                continue
+            V.validate_protocol(proto)
         for p in glob.glob(os.path.join(VARIANTS_DIR, "*.yaml")):
             v = V.load_yaml(p)
             if str(v.get("algorithm", "")).startswith("external_"):

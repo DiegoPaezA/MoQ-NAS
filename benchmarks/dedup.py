@@ -34,6 +34,11 @@ class DuplicateEliminationMixin:
 
     eliminate_duplicates = True
 
+    @staticmethod
+    def _dedup_key(row):
+        """Identity of a requested architecture (the genotype; NSS installs the canonical arch_id)."""
+        return tuple(int(g) for g in row)
+
     def setup_duplicate_elimination(self, retry_limit: int) -> None:
         if int(retry_limit) < 1:
             raise ValueError("duplicate_retry_limit must be >= 1")
@@ -52,19 +57,19 @@ class DuplicateEliminationMixin:
         n_alpha = len(self.fn_list)
         for i in range(len(pop)):
             redraws = 0
-            while tuple(pop[i]) in seen:
+            while self._dedup_key(pop[i]) in seen:
                 if redraws >= self.duplicate_retry_limit * len(pop):
                     raise RuntimeError("cannot draw a duplicate-free initial population")
                 pop[i] = np.random.randint(0, n_alpha, size=pop.shape[1])
                 redraws += 1
             self.dedup_stats["initial_redraws"] += redraws
-            seen.add(tuple(pop[i]))
+            seen.add(self._dedup_key(pop[i]))
 
     # ---- offspring ----
 
     def evaluate_population(self):
         fits = super().evaluate_population()
-        self._evaluated_genotypes.update(tuple(int(g) for g in row) for row in self.population)
+        self._evaluated_genotypes.update(self._dedup_key(row) for row in self.population)
         return fits
 
     def generate_offspring(self):
@@ -80,7 +85,7 @@ class DuplicateEliminationMixin:
             rounds += 1
             for child in last:
                 self.dedup_stats["candidate_children"] += 1
-                key = tuple(int(g) for g in child)
+                key = self._dedup_key(child)
                 if key in self._evaluated_genotypes or key in batch:
                     self.dedup_stats["rejected_children"] += 1
                     continue
@@ -113,7 +118,7 @@ class DuplicateEliminationMixin:
 
     def _restore_state(self, s: dict) -> None:
         super()._restore_state(s)
-        self._evaluated_genotypes = {tuple(g) for g in s["evaluated_genotypes"]}
+        self._evaluated_genotypes = {g if isinstance(g, str) else tuple(g) for g in s["evaluated_genotypes"]}
         self.dedup_stats = dict(s["dedup_stats"])
 
 
@@ -130,6 +135,11 @@ class MOQNASDuplicateEliminationMixin:
     """
 
     eliminate_duplicates = True
+
+    @staticmethod
+    def _dedup_key(row):
+        """Identity of a requested architecture (the genotype; NSS installs the canonical arch_id)."""
+        return tuple(int(g) for g in row)
 
     def setup_duplicate_elimination(self, retry_limit: int) -> None:
         if int(retry_limit) < 1:
@@ -150,7 +160,7 @@ class MOQNASDuplicateEliminationMixin:
             parent = self.qpop_net._parent_map
             for i in range(n):
                 self.dedup_stats["candidate_samples"] += 1
-                key = tuple(int(g) for g in nets[i])
+                key = self._dedup_key(nets[i])
                 if key in self._evaluated_genotypes or key in batch:
                     self.dedup_stats["rejected_samples"] += 1
                     continue
@@ -183,7 +193,7 @@ class MOQNASDuplicateEliminationMixin:
 
     def multiobjective_fitness(self):
         fits = super().multiobjective_fitness()
-        self._evaluated_genotypes.update(tuple(int(g) for g in row) for row in self.classical_nets)
+        self._evaluated_genotypes.update(self._dedup_key(row) for row in self.classical_nets)
         return fits
 
     def _checkpoint_config_block(self) -> dict:
@@ -200,7 +210,7 @@ class MOQNASDuplicateEliminationMixin:
 
     def _restore_state(self, s: dict) -> None:
         super()._restore_state(s)
-        self._evaluated_genotypes = {tuple(g) for g in s["evaluated_genotypes"]}
+        self._evaluated_genotypes = {g if isinstance(g, str) else tuple(g) for g in s["evaluated_genotypes"]}
         self.dedup_stats = dict(s["dedup_stats"])
 
 

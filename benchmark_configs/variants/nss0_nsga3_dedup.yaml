@@ -1,0 +1,4 @@
+# NSS-0 integration baseline: nsga3_finite_dedup with mutation 1/L (L = 12). Not tuned.
+{name: nss0_nsga3_dedup, algorithm: nsga3, population_size: 20, crossover_rate: 0.9, mutation_rate: 0.08333333333333333,
+  mutation_strategy: standard, elitism: false, archive_source: evaluated, archive_identity: genotype,
+  ref_divisions: null, intercept_fallback: finite, eliminate_duplicates: true, duplicate_retry_limit: 50}
