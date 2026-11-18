@@ -4,8 +4,14 @@
 
 F1 the TSS cell, its six edge-genes and the four structural pair relations; F2 the dependency graphs over the genes
 (positional chain, structural series forest, a learned Chow-Liu tree, the latent mixture / HMM-MPS); F3 the share of
-gated edges by structural relation in the closed-loop runs (from active_edges_by_relation.json).
+gated edges by structural relation in the closed-loop runs.
+
+The input of F3, data/benchmarks/analysis/stageCL/T1b/active_edges_by_relation.json, is recomputed here from the
+stageCL_log.jsonl files of the gated Chow-Liu arms: CL50 (cl_cl50g) in CL-T1 and CL50D (cl_cl50gd) in CL-T1b, on
+P-EF200 / P-EF12 (all generations) and on the neutral twin (generations <= 50, the neutral cut of the matrices).
 """
+import collections
+import glob
 import json
 import os
 import sys
@@ -81,8 +87,43 @@ def latent(ax):
     ax.axis("off")
 
 
+RUNS = os.path.join(ROOT, "data", "benchmarks", "runs")
+AE_SPECS = {"T1": ("stageCL_T1", "cl_cl50g"), "T1b": ("stageCL_T1b", "cl_cl50gd")}
+AE_INST = {"P-EF200": ("tss_c10_err_flops__dist1000_cap2000", "", None),
+           "P-EF12": ("tss_c10_err12_flops__dist1000_cap2000", "", None),
+           "neutral": ("tss_c10_err_flops", "__neutral", 50)}
+
+
+def active_edges():
+    """Share of active (gated) edges by structural relation and the most frequent pairs, per campaign and instance."""
+    rel = CX.structural_relations(CX.TSS_EDGES)
+    out = {}
+    for tag, (camp, var) in AE_SPECS.items():
+        for inst, (proto, suffix, gmax) in AE_INST.items():
+            fits, edges, by, pairs = 0, 0, collections.Counter(), collections.Counter()
+            for f in sorted(glob.glob(os.path.join(RUNS, camp, proto, var + suffix, "seed_*", "stageCL_log.jsonl"))):
+                with open(f) as fh:
+                    for line in fh:
+                        x = json.loads(line)
+                        if gmax is not None and x["g"] > gmax:
+                            continue
+                        fits += 1
+                        for p, l in x["active"]:
+                            a, b = sorted((int(p), int(l)))
+                            edges += 1
+                            by[rel[(a, b)]] += 1
+                            pairs[(a, b)] += 1
+            out[f"{tag}|{inst}"] = {"fits": fits, "edges": edges,
+                                    "by_relation_share": {k: v / edges for k, v in by.items()} if edges else {},
+                                    "top_pairs": [[list(k), v / fits] for k, v in pairs.most_common(5)]}
+    with open(os.path.join(ROOT, "data", "benchmarks", "analysis", "stageCL", "T1b", "active_edges_by_relation.json"), "w") as f:
+        json.dump(out, f, indent=1)
+    return out
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
+    active_edges()
     fig, ax = plt.subplots(1, 2, figsize=(9, 3.4), gridspec_kw={"width_ratios": [1.2, 1]})
     f1(ax[0])
     rel = CX.structural_relations(CX.TSS_EDGES)
