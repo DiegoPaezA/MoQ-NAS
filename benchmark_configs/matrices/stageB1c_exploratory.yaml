@@ -1,0 +1,53 @@
+# Stage B1c (exploratory), design docs/stages/stageB1c_design.md (proposal of stageB1b.md §10 approved by the author
+# 2026-11-17). FROZEN before the first B1c run; record docs/stages/stageB1c.md. Do not edit: changes need a new file.
+# 2 x 2 factorial over S5-A10: (local variation U1 | U1-NR) x (Laplace pseudo-count 1 | 2), plus E3 and S5 without
+# variation (Laplace 1 and 2) as anchors; fresh development seeds 61-100 (no reuse); N3D and LOMONAS as context.
+name: stageB1c_exploratory
+status: frozen
+frozen: 2026-11-17
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000,   reference: tss_c10_err_flops,   role: primary}
+  P-EF12:  {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops       # B_sol 2000 requests, i.i.d. U(0,1) objectives; stability only, never quality
+neutral_generation: 50
+reserved_seeds: 1001-1030
+budget:                                   # the frozen Stage A / B1 / B1b budget
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+lineB:
+  seeds: 61-100
+  arms:
+    C1: {variant: moqnas_topk_directed_noxover, update: E3,        variation: none}
+    C2: {variant: sb_reest10,                   update: S5-A10-L1, variation: none}
+    C3: {variant: sb_reest10_lap2,              update: S5-A10-L2, variation: none}
+    C4: {variant: sb_reest10_u1,                update: S5-A10-L1, variation: U1}     # = B5 of B1b
+    C5: {variant: sb_reest10_u1nr,              update: S5-A10-L1, variation: U1-NR}
+    C6: {variant: sb_reest10_lap2_u1,           update: S5-A10-L2, variation: U1}
+    C7: {variant: sb_reest10_lap2_u1nr,         update: S5-A10-L2, variation: U1-NR}
+  neutral_arms: [C1, C2, C3, C4, C5, C6, C7]
+lineA:                                    # context only (design §2.4); same seeds as line B
+  seeds: 61-100
+  arms:
+    N3D:     {variant: nsga3_finite_dedup}
+    LOMONAS: {variant: lomonas, runner: elo_lab}
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]    # hv_ratio complementary, never decides
+contrast_cuts: [R1000, 250, 1000]         # R1000 = first 1000 requests (B_sol prefix of the same trace)
+families:                                 # Holm within (family, instance, metric) over pairs x cuts
+  NR:  [[C5, C4], [C7, C6]]               # H-NR (primary: C5/C4 at R1000), H-NR-Q (U1000)
+  LAP: [[C6, C4], [C7, C5], [C3, C2]]     # H-LAP-Q
+  REP: [[C2, C1], [C4, C2]]               # independent replication of HB4 and HB2 (B1b) on fresh seeds
+  CTX: [[C4, N3D], [C5, N3D], [C7, N3D], [C4, LOMONAS], [C5, LOMONAS], [C7, LOMONAS]]
+  N:   [[C5n, C4n], [C7n, C6n], [C6n, C4n], [C7n, C5n], [C3n, C2n]]   # neutral concentration (Holm over pairs)
+  E2:  [[C4n, C2n], [C5n, C2n], [C6n, C2n], [C7n, C2n]]               # added concentration vs S5-L1 alone
+bootstrap: {replicates: 10000, seed: 0, level: 0.95, level_noninferiority: 0.99}
+criteria:                                 # design §4; the text there is the frozen rule
+  quality: "P-EF200 decides (r <= 0.95, Holm < 0.05, and r250 <= 1.00 for U cuts); P-EF12 replication (r <= 1.05, not significantly worse); 'apoyado y replicado' if P-EF12 also r <= 0.95 with Holm < 0.05; contradicted if CI95 lower bound > 0.95 in P-EF200"
+  not_worse: "r1000 <= 1.05 and not significantly worse (Holm) in both instances; formal non-inferiority if CI99 upper bound < 1.10 in P-EF200"
+  manipulation_nr: 0.10                   # median share of repeated variation children in C5 and C7 must be <= 0.10
+  lap_neutral_abs: 0.05                   # median neutral concentration of C6n must be <= 0.05
+  retention: {point: 0.80, lower: 0.60}   # H-LAP-R on IGD+ U1000 P-EF200
+  E2_margin: 0.02

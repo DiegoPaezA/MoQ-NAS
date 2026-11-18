@@ -1,0 +1,60 @@
+# Stage B1 (exploratory, docs/stages/stageB.md §B1). FROZEN 2026-11-17 before the first B1 run.
+# Development seeds 21-40 (disjoint from Stage A 1-20 and from the reserved confirmation seeds 1001-1030).
+# Protocols, references and budget are the frozen Stage A ones; MoQ-NAS E3 / E0 / E6 are the unchanged variants.
+name: stageB1_exploratory
+status: frozen
+frozen: 2026-11-17
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000,   reference: tss_c10_err_flops,   role: primary}
+  P-EF12:  {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: secondary}
+neutral_protocol: tss_c10_err_flops          # B_sol 2000 requests (same engine horizon), i.i.d. U(0,1) objectives
+neutral_generation: 50                       # drift is read at generation 50 (~ U = 1000 under B_dist)
+seeds: 21-40
+reserved_seeds: 1001-1030
+arms:
+  E3:        {variant: moqnas_topk_directed_noxover, block: reference, role: reference (current learning rule)}
+  E0:        {variant: moqnas_frozen_noxover,        block: reference, role: control (frozen uniform PMF)}
+  E6:        {variant: moqnas_topk_directed_xover,   block: reference, role: context only (not in any gate)}
+  S2:        {variant: sb_s2,        block: local,  role: candidate (PMF-guided local variation)}
+  S1-EAG:    {variant: sb_eag,       block: local,  role: candidate (published guided mutation, adapted)}
+  U1:        {variant: sb_u1,        block: local,  role: control (uniform one-gene mutation, same references)}
+  S2-FROZEN: {variant: sb_s2_frozen, block: local,  role: control (S2 with frozen uniform PMF = U1 on E0)}
+  S3-AHK:    {variant: sb_ahk,       block: update, role: candidate (amplitude rotation, attractor credit)}
+  S3-DCGA:   {variant: sb_dcga,      block: update, role: twin (Euclidean, same credit, TV matched at uniform)}
+  S5-A03:    {variant: sb_reest03,   block: update, role: diagnostic (fast re-estimation, alpha 0.3)}
+  S5-A10:    {variant: sb_reest10,   block: update, role: diagnostic (fast re-estimation, alpha 1.0)}
+neutral_arms: [E3, S2, S1-EAG, U1, S3-AHK, S3-DCGA, S5-A03, S5-A10]
+excluded:
+  sig-cGA: >-
+    not run: B0 power analysis (data/benchmarks/analysis/stageB/b0/b0.json) shows that with the evidence available in
+    the budget (102 duel outcomes per gene) a significance test with run-wide false positives <= 0.05 detects even the
+    largest possible effect at p = 1/F with power 0.27; simulating significance with insufficient samples is excluded.
+  duel-credit: "rejected at B0 (dominated - learns no faster than E3 in the informative simulation and drifts 5x more)"
+budget:
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+contrast_cuts: [100, 250, 1000]
+contrast_metrics: [igd_plus, hv_ratio]
+contrast_families:                 # Mann-Whitney two-sided, A12, bootstrap CI; Holm within (family, instance, metric)
+  f1_vs_E3: {a: [S2, S1-EAG, S3-AHK, S3-DCGA, S5-A03, S5-A10, U1, S2-FROZEN], b: E3}
+  f2_isolation: [[S2, U1], [S2, S2-FROZEN], [S2, S1-EAG], [S1-EAG, U1], [S3-AHK, S3-DCGA], [U1, S2-FROZEN]]
+gate_B1:                           # pre-registered; evaluated by scripts/benchmarks/stageB_campaign.py gate
+  G1_quality_vs_E3: >-
+    in BOTH instances: IGD+ better than E3 at U = 250 or U = 1000 (f1 Holm p < 0.05 and A12 >= 0.71), and the median ratio
+    candidate / E3 <= 1.05 at the other of these two cuts.
+  G2_isolation: >-
+    S2 vs U1 and S2 vs S2-FROZEN; S1-EAG vs U1; S3-AHK vs S3-DCGA (CB4); S5 vs E3 (same information): IGD+ better at
+    U = 250 or 1000 with f2 Holm p < 0.05 in at least one instance and median ratio <= 1.00 at that cut in the other.
+    For S3: if CB4 fails, the mechanism may only advance as classical differential credit, represented by S3-DCGA.
+  G3_neutral_drift (CB2): >-
+    neutral twin at generation 50, medians of 20 seeds: concentration <= E3n + 0.02 and own-direction useful mass
+    (own_dir_lift under the true P-EF200 objectives, offline) <= 1.5 x E3n.
+  G4_efficiency_diversity: >-
+    U = 1000 reached in 20/20 runs per instance; duplicate fraction at U = 1000 (median) <= 1.5 x E3 for update rules
+    (CB5) and <= 0.25 for variation operators (LOMONAS level ~0.20); functional novelty (distinct functional graphs among
+    the first 1000 distinct genotypes) >= 0.9 x E3.
+  G5_learning (CB1, update rules only): recall_gap <= 0.5 x E3 and p_regen_best >= 2 x E3 (P-EF200, medians).
+  coherence: G1 is required in both instances (built into G1).

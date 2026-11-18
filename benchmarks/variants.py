@@ -72,7 +72,9 @@ OPTIONAL = {"nsga2": dict(_DEDUP),
             # symmetry test (after 4B): the same duplicate elimination for MOQNAS; absent = original.
             # stage 3A.4: ref_dir_count = Nd < Nq shared directions (map i % Nd); absent/null = Nq, original.
             "moqnas": {"ref_dir_geometry": "engine", "ref_dir_rotation": "none", **_DEDUP,
-                       "ref_dir_count": None},
+                       "ref_dir_count": None,
+                       # Stage B: S1/S2 variation and S3/S5 update rules (benchmarks.stageB); absent = original.
+                       "stageB": None},
             "moead": dict(_DEDUP),
             "moead_zl2007": dict(_DEDUP)}
 
@@ -199,6 +201,8 @@ def validate_variant(variant: dict) -> None:
             raise ValueError(f"quantum_update.{block} must define exactly start and end")
     if not isinstance(variant["pop_crossover_method"], list):
         raise ValueError("pop_crossover_method must be a list of operator names")
+    from benchmarks.stageB import validate as validate_stageB
+    validate_stageB(option(variant, "stageB"))
 
 
 def option(variant: dict, key: str):
@@ -264,6 +268,12 @@ def inert_parameters(variant: dict, num_objectives: int = 2) -> list:
         out.append("max_update_schedule=cosine: static_max_update is inert")
     out.append("intensity_min/intensity_max do not control the update intensity: the engine "
                "always passes its own U(0,1) draw (QNAS.random); they are not configurable here")
+    sb = option(variant, "stageB") or {}
+    if sb.get("update") is not None:
+        out.append(f"stageB.update.rule={sb['update']['rule']}: the engine PMF update is replaced; "
+                   "quantum_rate_schedule, max_update_schedule (+params), max_prob_cap and the update intensity are inert"
+                   + ("" if sb["update"]["rule"] == "reest" else "; k_elites does not enter the differential rule "
+                      "(the attractor is the best own-lineage / direction archive member)"))
     if variant["ref_dir_method"] and variant["elite_mode"] != "moead_topk" and not (
             variant["en_pop_crossover"] and variant["mo_crossover_strategy"] == "directional"):
         out.append("ref_dir_method and ref_dir_geometry are inert: neither the update nor the "
@@ -440,6 +450,8 @@ def build_engine(variant: dict, space, evaluator, run_dir: str, budget: int, log
             ref_dir_count=option(variant, "ref_dir_count"))
     if dedup:
         engine.setup_duplicate_elimination(option(variant, "duplicate_retry_limit"))
+    from benchmarks.stageB import install as install_stageB
+    install_stageB(engine, option(variant, "stageB"))
     return engine
 
 
@@ -566,6 +578,8 @@ def effective_parameters(engine) -> dict:
         eff["duplicate_retry_limit"] = int(engine.duplicate_retry_limit)
     if getattr(engine, "ref_dir_count", None) is not None:   # only reported when active
         eff["ref_dir_count"] = int(engine.ref_dir_count)
+    if getattr(engine, "_stageB", None) is not None:         # only reported when active
+        eff["stageB"] = engine._stageB["config"]
     return eff
 
 
@@ -622,6 +636,7 @@ def verify_effective(variant: dict, effective: dict, budget: int) -> list:
           effective["individual_to_direction"])
     check("eliminate_duplicates", option(variant, "eliminate_duplicates"), effective.get("eliminate_duplicates", False))
     check("duplicate_retry_limit", option(variant, "duplicate_retry_limit"), effective.get("duplicate_retry_limit"))
+    check("stageB", option(variant, "stageB"), effective.get("stageB"))
     if variant["freeze_pmf"]:
         check("pmf_updates_scheduled (freeze_pmf)", 0, effective["pmf_updates_scheduled"])
     else:

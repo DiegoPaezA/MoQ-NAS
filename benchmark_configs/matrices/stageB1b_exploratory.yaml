@@ -1,0 +1,68 @@
+# Stage B1b (exploratory), design docs/stages/stageB1b_design.md v2 (approved by the author 2026-11-17).
+# FROZEN 2026-11-17 before the first B1b run; record docs/stages/stageB1b.md. Do not edit: changes need a new file.
+# Line B: 2 x 3 factorial (PMF update: E3 | S5-A10) x (local variation: none | U1 | S2), seeds 21-60.
+# Line A: U1 against the current implementations of the five competitors, same protocols, seeds 21-40.
+name: stageB1b_exploratory
+status: frozen
+frozen: 2026-11-17
+instances:
+  P-EF200: {protocol: tss_c10_err_flops__dist1000_cap2000,   reference: tss_c10_err_flops,   role: primary}
+  P-EF12:  {protocol: tss_c10_err12_flops__dist1000_cap2000, reference: tss_c10_err12_flops, role: replication}
+neutral_protocol: tss_c10_err_flops       # B_sol 2000 requests, i.i.d. U(0,1) objectives; stability only, never quality
+neutral_generation: 50                    # not equivalent to U = 1000 distinct architectures of B_dist
+reserved_seeds: 1001-1030
+budget:                                   # the frozen Stage A / B1 budget
+  currency: distinct
+  distinct_budget: 1000
+  request_cap: 2000
+  cuts_distinct: [100, 250, 500, 1000]
+  b_sol_report: [1000, 2000]
+reuse:                                    # B1 runs read in place after their provenance check (design §4.1)
+  root: data/benchmarks/runs/stageB
+  matrix: stageB1_exploratory
+  seeds: 21-40
+  source_digest: ee8f38f5264aa55fb43573bd0a4459e3d3b2c51826ab46b98aa7513000275bc0
+lineB:
+  seeds: 21-60
+  arms:
+    B1: {variant: moqnas_topk_directed_noxover, update: E3,     variation: none, reuse: true}
+    B2: {variant: sb_reest10,                   update: S5-A10, variation: none, reuse: true}
+    B3: {variant: sb_u1,                        update: E3,     variation: U1,   reuse: true}
+    B4: {variant: sb_s2,                        update: E3,     variation: S2,   reuse: true}
+    B5: {variant: sb_reest10_u1,                update: S5-A10, variation: U1}
+    B6: {variant: sb_reest10_s2,                update: S5-A10, variation: S2}
+  neutral_arms: [B1, B2, B3, B4, B5, B6]
+lineA:
+  seeds: 21-40
+  arms:
+    U1:          {variant: sb_u1,                        reuse: true}
+    E3:          {variant: moqnas_topk_directed_noxover, reuse: true}
+    E6:          {variant: moqnas_topk_directed_xover,   reuse: true, role: context}
+    N2D:         {variant: nsga2_dedup}
+    N3D:         {variant: nsga3_finite_dedup}
+    MOEAD:       {variant: moead_n20_t4_norm_dedup}
+    LOMONAS:     {variant: lomonas,     runner: elo_lab}
+    IMS-LOMONAS: {variant: ims_lomonas, runner: elo_lab}
+verify_r1:                                # representative bit-identity replay of reused runs (design §4.1)
+  seeds: [21, 40]
+  variants: [moqnas_topk_directed_noxover, sb_reest10, sb_u1, sb_s2, moqnas_topk_directed_xover]
+  neutral_variants: [moqnas_topk_directed_noxover, sb_reest10, sb_u1, sb_s2]
+primary_metric: igd_plus
+contrast_metrics: [igd_plus, hv_ratio]    # hv_ratio complementary, never decides
+contrast_cuts: [100, 250, 1000]
+families:                                 # Holm within (family, instance, metric) over pairs x cuts
+  P1: [[B6, B5]]                          # HB1 primary
+  P2: [[B5, B2]]                          # HB2 primary
+  S1: [[B6, B4]]                          # HB3
+  S2: [[B2, B1], [B4, B3]]                # HB4, HB5
+  LA: {a: U1, b: [N3D, N2D, MOEAD, LOMONAS, IMS-LOMONAS, E3]}
+  CTX: [[E6, U1]]
+  N1: [[B5n, B2n], [B6n, B2n]]            # neutral stability, concentration
+bootstrap: {replicates: 10000, seed: 0, level: 0.95, level_lineA_noninferiority: 0.99}
+criteria:                                 # design v2 §10; text there is the frozen rule
+  quality: "P-EF200 decides (r1000 <= 0.95, Holm < 0.05, r250 <= 1.00); P-EF12 replication (r1000 <= 1.05, not significantly worse); contradicted if CI95 lower bound of r1000 > 0.95 in P-EF200"
+  E2_margin: 0.02
+  E3_lift_factor: 1.5
+  E3_misplaced: 0.5
+  C4: "U1000 reached in all seeds below 2000 requests; functional novelty >= 0.9 x E3; no duplicate threshold"
+  lineA: "superior / inferior by Holm (LA) in P-EF200; non-inferior if CI99 upper bound of U1/X < 1.10 in P-EF200"
