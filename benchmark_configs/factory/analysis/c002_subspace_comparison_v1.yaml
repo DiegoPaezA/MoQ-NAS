@@ -1,0 +1,43 @@
+# C002 subspace comparison (Gate NSS-0-OR (a)). PRE-REGISTERED before any label exists; runs only after C002 has
+# real F1 CIFAR-10 labels (frozen F1 protocol, split 5c86936747a10ef7, training seed 1). Descriptive comparison of
+# design spaces: differences between distributions are NOT presented as causal effects of an operator.
+name: c002_subspace_comparison_v1
+status: draft_preregistered
+catalog: c002_subspaces_v1            # data/factory/catalog/NSS-v1a/c002_subspaces_v1.json (content_sha256 7fce09469bde76e2)
+subspaces: [s_conv, s_conv_res, s_conv_se, s_efficient]
+label:
+  dataset: cifar10
+  fidelity: F1
+  metric: val_accuracy                # validation only; test labels are never read by this analysis
+  aggregation: last                   # as in the F1 protocol
+  require_same_protocol_id: true      # every compared label shares protocol_id, split_id and training seed
+missing_labels: report_and_exclude    # a failed job is reported per subspace; never imputed
+primary:                              # per subspace, n = 40 (13/14/13 by depth band)
+  distribution: [mean, median, sd, iqr, quantiles_0.1_0.25_0.5_0.75_0.9, min, max]
+  edf: empirical cumulative distribution of the validation error
+  weighting: none                     # the four samples share the same design, so raw samples are comparable
+  pairwise_tests:                     # pre-declared contrasts only (3), Holm correction, alpha 0.05
+    - [s_conv_res, s_conv]            # adding residual blocks
+    - [s_conv_se, s_conv]             # adding channel attention
+    - [s_efficient, s_conv]           # factorised families vs dense convolutions
+  test: two-sided Mann-Whitney U on the error + Cliff's delta with 95% bootstrap CI (10 000 resamples, seed 2028)
+  edf_distance: Kolmogorov-Smirnov statistic with bootstrap CI (reported, not used for decisions)
+complexity:
+  per_subspace: [mflops, mparams, total_depth, stage_depths, width_band, skips]
+  accuracy_vs_flops: Spearman rho per subspace; error EDF inside the common FLOPs bands below
+  matched_bands_mflops: [[0, 150], [150, 400], [400, 1200]]   # comparisons inside a band only when every compared subspace has >= 8 labels in it
+  matched_depth_bands: [[1, 4], [5, 8], [9, 12]]
+multiobjective:
+  objectives: [{name: val_error, sense: min}, {name: mflops, sense: min}]
+  nondominated: per subspace, on the 40 labelled architectures (empirical, sample-based)
+  hv:
+    normalisation: common to the four subspaces - error in [0, 1]; log10(MFLOPs) in [log10(20.6), log10(2241.5)] (empty network, all conv5_w)
+    reference_point: [1.0, 1.0]       # in normalised units, fixed now
+    uncertainty: bootstrap over architectures (10 000 resamples, seed 2028)
+  igd_plus: only against an empirical reference front justified at analysis time (union of all labelled NSS-v1a architectures incl. N4); otherwise not reported
+interpretation:
+  - Differences between subspaces describe design spaces sampled by the same rule, not causal operator effects.
+  - s_conv_res and s_conv_se also differ from s_conv in alphabet size (7 vs 5) and therefore in family mixture.
+  - 40 architectures per subspace support distribution summaries and coarse fronts, not high-resolution fronts.
+  - Comparison with the full space uses the catalog500 training role, which follows another stratification; it is secondary and reported inside matched depth and FLOPs bands only.
+seeds_used_by_analysis: [2028]       # bootstrap only; the confirmatory seeds 1001-1030 are not involved
