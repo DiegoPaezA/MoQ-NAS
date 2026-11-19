@@ -7,7 +7,8 @@ checks) with the NSS evaluator and canonical identity. Differences, all specific
   request cap and the engine horizon;
 - B_dist runs are resumable: the trace keeps the requested genotypes, so registry and cache are rebuilt from the
   prefix of the completed generations (tested: resumed == continuous);
-- ``identity: canonical`` installs the arch_id keys in the archive and in the duplicate elimination.
+- ``identity: canonical`` installs the arch_id keys in the archive and in the duplicate elimination;
+- optional ``subspace`` (Gate NSS-0-OR) restricts the alphabet through the ``NSSSpace`` view; absent = full space.
 
 The tabular runner is not modified and keeps its own contract.
 """
@@ -29,11 +30,15 @@ def validate_protocol(p: dict) -> None:
     missing = [k for k in PROTOCOL_KEYS if k not in p]
     if missing:
         raise ValueError(f"NSS protocol {p.get('name')!r}: missing keys {missing}")
-    unknown = sorted(set(p) - set(PROTOCOL_KEYS) - {"description", "source", "note"})
+    unknown = sorted(set(p) - set(PROTOCOL_KEYS) - {"description", "source", "note", "subspace"})
     if unknown:
         raise ValueError(f"NSS protocol {p.get('name')!r}: unknown keys {unknown}")
     if p["space"] != "nss_v1a":
         raise ValueError("NSS protocols are defined for space nss_v1a")
+    if "subspace" in p:
+        from benchmark_factory.search_space.nss_subspaces import SUBSPACES
+        if p["subspace"] not in SUBSPACES:
+            raise ValueError(f"unknown subspace {p['subspace']!r}; known: {sorted(SUBSPACES)}")
     if p["budget_currency"] != "distinct":
         raise ValueError("NSS runs count distinct canonical architectures (budget_currency: distinct)")
     if not 0 < int(p["distinct_budget"]) <= int(p["budget"]):
@@ -88,7 +93,7 @@ def run_nss(protocol_path, variant_path, seed, out_root, resume=False, neutral=F
     validate_protocol(protocol)
     V.validate_variant(variant)
     budget, U = int(protocol["budget"]), int(protocol["distinct_budget"])
-    space = NSSSpace(tuple(protocol["input_shape"]), int(protocol["num_classes"]))
+    space = NSSSpace(tuple(protocol["input_shape"]), int(protocol["num_classes"]), subspace=protocol.get("subspace"))
     if neutral:
         backend = NeutralBackend(10_000 + int(seed))
     elif backend is None:

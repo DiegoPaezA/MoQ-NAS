@@ -40,12 +40,18 @@ SPACE_NAME = "nss_v1a"
 # ==================================================================================================
 
 class NSSSpace:
-    """Engine descriptor of NSS-v1a: ``alphabet`` -> ``fn_list``, ``num_genes`` -> ``max_num_nodes``."""
+    """Engine descriptor of NSS-v1a: ``alphabet`` -> ``fn_list``, ``num_genes`` -> ``max_num_nodes``.
+
+    ``subspace`` (optional, Gate NSS-0-OR): restricts the alphabet to a subset defined in
+    ``benchmark_factory.search_space.nss_subspaces`` (``s_conv``, ``s_conv_res``, ``s_conv_se``, ``s_efficient``).
+    The engines then see LOCAL gene indices 0..k-1; every method taking a genotype translates them to the original
+    NSS-v1a indices (``to_global``) before delegating, so blocks, F0, canonical spec and ``arch_id`` are exactly
+    those of NSS-v1a. ``None`` or ``full_nss_v1a`` is the full space and leaves every code path unchanged."""
 
     name = SPACE_NAME
     canonical_identity = True
 
-    def __init__(self, input_shape=(3, 32, 32), num_classes=10):
+    def __init__(self, input_shape=(3, 32, 32), num_classes=10, subspace=None):
         from benchmark_factory.search_space import nss_v1a as N
         self._N = N
         self._fs = N.NSSv1a()
@@ -55,6 +61,23 @@ class NSSSpace:
         self.input_shape = tuple(int(x) for x in input_shape)
         self.num_classes = int(num_classes)
         self._static = {}
+        self.subspace = None
+        self._to_global = None
+        if subspace is not None:
+            from benchmark_factory.search_space import nss_subspaces as SS
+            SS.families(subspace)                                   # unknown names are rejected
+            if subspace != SS.FULL:
+                self.subspace = str(subspace)
+                self._to_global = SS.global_indices(subspace)
+                self.alphabet = tuple(N.OPS[i] for i in self._to_global)
+
+    def to_global(self, genotype) -> tuple:
+        """Local gene indices of the view -> NSS-v1a indices (identity on the full space)."""
+        if self._to_global is None:
+            return genotype
+        from benchmark_factory.search_space.base import check_genotype
+        g = check_genotype(genotype, [len(self.alphabet)] * self.num_genes, f"{self.version}/{self.subspace}")
+        return tuple(self._to_global[x] for x in g)
 
     # ---- sizes
     @property
@@ -63,12 +86,17 @@ class NSSSpace:
 
     @property
     def canonical_size(self) -> int:
+        if self.subspace is not None:
+            from benchmark_factory.search_space import nss_subspaces as SS
+            return int(SS.cardinality(self.subspace)["canonical"])
         return int(self._N.cardinality()["canonical"])
 
     # ---- genotype <-> names <-> canonical identity
     def decode(self, genotype) -> list:
         """Gene indices -> operation names (what the engines' decode returns)."""
         from benchmark_factory.search_space.base import check_genotype
+        if self._to_global is not None:
+            return [self._N.OPS[x] for x in self.to_global(genotype)]
         g = check_genotype(genotype, self._fs.alphabet_sizes, self.version)
         return [self.alphabet[x] for x in g]
 
@@ -81,13 +109,14 @@ class NSSSpace:
             raise ValueError(f"{self.name}: unknown operation in {list(names)}") from None
 
     def spec(self, genotype) -> dict:
-        return self._fs.decode(genotype)
+        return self._fs.decode(self.to_global(genotype))
 
     def arch_id(self, genotype) -> str:
-        return self._fs.arch_id(self._fs.decode(genotype))
+        return self._fs.arch_id(self._fs.decode(self.to_global(genotype)))
 
     def canonical_genotype(self, genotype) -> tuple:
-        return tuple(self._fs.canonical_genotype(self._fs.decode(genotype)))
+        """Canonical genotype in NSS-v1a indices (the Factory identity), also for a subspace view."""
+        return tuple(self._fs.canonical_genotype(self._fs.decode(self.to_global(genotype))))
 
     def genotype_to_arch_str(self, genotype) -> str:
         """Canonical key of a genotype (its ``arch_id``); the name the U1-NR novelty test compares."""
@@ -101,20 +130,23 @@ class NSSSpace:
         aid = self.arch_id(genotype)
         m = self._static.get(aid)
         if m is None:
-            m = self._fs.static_metrics(self._fs.decode(genotype), self.input_shape, self.num_classes)
+            m = self._fs.static_metrics(self._fs.decode(self.to_global(genotype)), self.input_shape, self.num_classes)
             self._static[aid] = m
         return m
 
     def build(self, genotype, seed: int):
-        return self._fs.build(self._fs.decode(genotype), self.input_shape, self.num_classes, seed)
+        return self._fs.build(self._fs.decode(self.to_global(genotype)), self.input_shape, self.num_classes, seed)
 
     def validate(self, genotype) -> list:
-        return self._fs.validate(self._fs.decode(genotype), self.input_shape)
+        return self._fs.validate(self._fs.decode(self.to_global(genotype)), self.input_shape)
 
     def describe(self) -> dict:
-        return {"space": self.name, "version": self.version, "alphabet": list(self.alphabet),
-                "num_genes": self.num_genes, "genotypes": self.size, "canonical": self.canonical_size,
-                "input_shape": list(self.input_shape), "num_classes": self.num_classes}
+        d = {"space": self.name, "version": self.version, "alphabet": list(self.alphabet),
+             "num_genes": self.num_genes, "genotypes": self.size, "canonical": self.canonical_size,
+             "input_shape": list(self.input_shape), "num_classes": self.num_classes}
+        if self.subspace is not None:
+            d.update(subspace=self.subspace, local_to_global=list(self._to_global))
+        return d
 
 
 # ==================================================================================================
@@ -155,10 +187,13 @@ class ArchRegistry:
         for i, aid in enumerate(self.arch_strs):
             g = self.genotypes[i]
             m = self.space.static_metrics(g)
-            out.append({"index": i, "arch_id": aid, "first_request": self.first_request[i],
-                        "genotype": list(g), "canonical_genotype": list(self.space.canonical_genotype(g)),
-                        "spec": self.space.spec(g), "params": m["params"], "flops": m["flops"],
-                        "depths": m["depths"]})
+            rec = {"index": i, "arch_id": aid, "first_request": self.first_request[i],
+                   "genotype": list(g), "canonical_genotype": list(self.space.canonical_genotype(g)),
+                   "spec": self.space.spec(g), "params": m["params"], "flops": m["flops"],
+                   "depths": m["depths"]}
+            if getattr(self.space, "subspace", None) is not None:
+                rec["genotype_global"] = list(self.space.to_global(g))
+            out.append(rec)
         return out
 
     def save(self, path: str) -> None:
