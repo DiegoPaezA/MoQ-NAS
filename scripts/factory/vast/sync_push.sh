@@ -10,6 +10,6 @@ TMP=$(mktemp -d); git archive --format=tar.gz -o "$TMP/code.tgz" "$SHA"; echo "$
 RUN="ssh -p $PORT -i ${SSH_KEY:-$HOME/.ssh/moqnas_vast} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new root@$HOST"
 CMDS=("$RUN mkdir -p /workspace/moqnas"
       "scp -P $PORT -i ${SSH_KEY:-$HOME/.ssh/moqnas_vast} -o IdentitiesOnly=yes $TMP/code.tgz $TMP/CODE_SHA root@$HOST:/workspace/"
-      "$RUN tar -xzf /workspace/code.tgz -C /workspace/moqnas && cp /workspace/CODE_SHA /workspace/moqnas/"
+      "$RUN \"tar -xzf /workspace/code.tgz -C /workspace/moqnas && cp /workspace/CODE_SHA /workspace/moqnas/\""
       "rsync -az -e 'ssh -p $PORT -i ${SSH_KEY:-$HOME/.ssh/moqnas_vast} -o IdentitiesOnly=yes' data/factory/splits data/factory/catalog data/factory/queue root@$HOST:/workspace/moqnas/data/factory/")
 for c in "${CMDS[@]}"; do if [ "$DRY" = "--dry-run" ]; then echo "[dry-run] $c"; else eval "$c"; fi; done
