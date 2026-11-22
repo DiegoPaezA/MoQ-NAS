@@ -280,11 +280,11 @@ class Support(unittest.TestCase):
         from benchmark_factory.scheduler.queue import Queue
         d = tempfile.mkdtemp()
         os.makedirs(os.path.join(d, "instance_7", "queue"))
-        qp = os.path.join(d, "instance_7", "queue", "n3_pilot_c10.sqlite")
+        qp = os.path.join(d, "instance_7", "queue", cfg()["campaign"] + ".sqlite")
         q = Queue(qp)
         for i, (st, dur) in enumerate((("completed", 1800), ("completed", 5400), ("queued", None), ("queued", None), ("running", None))):
             q.db.execute("INSERT INTO jobs(job_id,campaign,status,attempt,max_attempts,priority,job_json,job_hash,created_at,updated_at) "
-                         "VALUES (?,?,?,?,?,?,?,?,?,?)", (f"j{i}", "n3_pilot_c10", st, 1, 3, 0, "{}", "h", 0, 0))
+                         "VALUES (?,?,?,?,?,?,?,?,?,?)", (f"j{i}", cfg()["campaign"], st, 1, 3, 0, "{}", "h", 0, 0))
             if dur:
                 q.db.execute("INSERT INTO events(job_id,ts,to_status,attempt) VALUES (?,?,?,?)", (f"j{i}", 100, "running", 1))
                 q.db.execute("INSERT INTO events(job_id,ts,to_status,attempt) VALUES (?,?,?,?)", (f"j{i}", 100 + dur, "completed", 1))
