@@ -71,11 +71,67 @@ def measured_model(an, price, store):
     return res
 
 
+def load_results(base):
+    """Result files of a backed-up campaign: train/val seconds per epoch (epoch 1 excluded) and per-job overhead."""
+    import glob
+    out = []
+    for f in glob.glob(os.path.join(base, "**", "results", "**", "*.json"), recursive=True):
+        try:
+            r = json.load(open(f))
+        except Exception:
+            continue
+        if isinstance(r, dict) and "curves" in r and "cost" in r:
+            c = r["curves"]
+            out.append({"train_s": st.median(c["train_time_s"][1:]), "val_s": st.median(c["val_time_s"][1:]),
+                        "overhead_s": r["cost"]["wall_s"] - sum(c["epoch_time_s"]),
+                        "loader": r["env"].get("loader"), "n": len(c["epoch_time_s"])})
+    return out
+
+
+def measured_model_v3(jobs, price, store, source):
+    """Cost model v3 (2026-11-22). Fixes v2, which applied the epoch time measured with 10 000 training images to F2/F3/F4
+    (45 000-50 000). The epoch of fidelity F is train_s * n_train(F) / 10 000 + val_s (the 5 000 validation images do
+    not change); linear scaling in the number of training images is an ASSUMPTION (compute-bound with the GPU-resident
+    loader; with the CPU loader the data time is also linear). Scenarios are quantiles over the measured jobs."""
+    ov = st.mean(j["overhead_s"] for j in jobs)
+    startup_h = 6 / 60
+    q = lambda xs, p: sorted(xs)[min(len(xs) - 1, int(p * len(xs)))]  # noqa: E731
+    res = {"assumptions": {"source": source, "n_jobs": len(jobs), "overhead_s_per_job": ov, "startup_h_per_campaign": startup_h,
+                           "billing_efficiency": EFFICIENCY, "price_usd_h": price, "scaling": "train_s * n_train/10000 + val_s",
+                           "epoch_s_f1": {"mean": st.mean(j["train_s"] + j["val_s"] for j in jobs)}}, "phases": {}}
+    for name, items in PLAN.items():
+        row = {}
+        for sc, pick in (("optimistic", lambda xs: q(xs, 0.25)), ("central", st.mean), ("pessimistic", lambda xs: q(xs, 0.90))):
+            secs = 0.0
+            for fid, n in items:
+                ep = [j["train_s"] * F_TRAIN[fid] / 10_000 + j["val_s"] for j in jobs]
+                secs += n * (F_EPOCHS[fid] * pick(ep) + ov)
+            h = secs / 3600 / EFFICIENCY + startup_h
+            row[sc] = {"gpu_h": h, "usd": h * price + store * 40 * h / 720}
+        res["phases"][name] = row
+    res["total"] = {sc: {"gpu_h": sum(r[sc]["gpu_h"] for r in res["phases"].values()),
+                         "usd": sum(r[sc]["usd"] for r in res["phases"].values())} for sc in ("optimistic", "central", "pessimistic")}
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--v3", nargs=2, metavar=("CPU_LOADER_DIR", "GPU_LOADER_DIR"), default=None,
+                    help="backed-up campaign directories measured with the CPU loader (N3) and the GPU-resident loader")
     ap.add_argument("--measured", default=None, help="path of the N3 analysis json: writes cost_model_v2.json instead of v1")
     ap.add_argument("--out", default=os.path.join(ROOT, "data", "factory", "cost_model_v1.json"))
     a = ap.parse_args()
+    if a.v3:
+        out = {}
+        for tag, d in zip(("cpu_loader", "gpu_loader"), a.v3):
+            out[tag] = measured_model_v3(load_results(d), 0.4289, 0.20, d)
+        json.dump(out, open(os.path.join(ROOT, "data", "factory", "cost_model_v3.json"), "w"), indent=1)
+        for tag, res in out.items():
+            print(f"== {tag}: epoch F1 mean {res['assumptions']['epoch_s_f1']['mean']:.2f} s, overhead {res['assumptions']['overhead_s_per_job']:.1f} s/job")
+            for n, r in res["phases"].items():
+                print(f"{n:28s} " + "  ".join(f"{sc[:4]} {r[sc]['gpu_h']:6.1f} h {r[sc]['usd']:6.2f} $" for sc in r))
+            print(f"{'TOTAL':28s} " + "  ".join(f"{sc[:4]} {res['total'][sc]['gpu_h']:6.1f} h {res['total'][sc]['usd']:6.2f} $" for sc in res["total"]))
+        return
     if a.measured:
         an = json.load(open(a.measured))
         res = measured_model(an, 0.4289, 0.20)
