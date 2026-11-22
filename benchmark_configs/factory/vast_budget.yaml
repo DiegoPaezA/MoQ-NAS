@@ -2,7 +2,7 @@
 # pause new jobs, stop an instance or destroy the authorized instance after a verified backup; it never creates one.
 # Independent of vast_authorization.yaml (which gates creation); the stricter of the two limits applies.
 campaign: unattended_test
-campaign_limit_usd: 2.0           # spend of THIS campaign (independent of the account balance)
+campaign_limit_usd: 5.0           # spend of THIS campaign (independent of the account balance)
 reserve_usd: 2.0                  # the account must never be deliberately consumed below this
 preventive_margin_usd: 3.0        # PAUSE (no new jobs) when available <= reserve + margin
 preventive_fraction: 0.85         # PAUSE when campaign spend >= fraction x campaign_limit_usd
