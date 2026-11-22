@@ -47,10 +47,45 @@ def job_seconds(per_img, fid, speedup):
     return (e * (per_img["train_s_per_img"] * F_TRAIN[fid] + per_img["val_s_per_img"] * VAL)) / speedup + OVERHEAD_S
 
 
+def measured_model(an, price, store):
+    """Cost model v2: per-epoch CUDA seconds MEASURED in N3 (F1 recipe, 45k train + 5k val, bf16, RTX 4090, shared host).
+    Scenarios are quantiles of the 26 measured jobs (optimistic p25, central mean, pessimistic p90). The epoch time is
+    architecture-independent within noise (data-loader bound), so it is applied to every fidelity with its epochs."""
+    rows = an["rows"]
+    ep = sorted(r["epoch_s_median"] for r in rows)
+    q = lambda p: ep[min(len(ep) - 1, int(p * len(ep)))]  # noqa: E731
+    per_epoch = {"optimistic": q(0.25), "central": st.mean(ep), "pessimistic": q(0.90)}
+    overhead = st.mean(r["overhead_s"] for r in rows)
+    startup_h = 6 / 60   # per campaign: boot + torch install + preflight (measured ~4 min, +boot margin)
+    res = {"assumptions": {"per_epoch_s_cuda_45k": per_epoch, "overhead_s_per_job": overhead, "startup_h_per_campaign": startup_h,
+                           "billing_efficiency": EFFICIENCY, "price_usd_h": price, "source": "n3_pilot_c10 (26 jobs)"}, "phases": {}}
+    for name, items in PLAN.items():
+        row = {}
+        for sc, e in per_epoch.items():
+            secs = sum(n * (F_EPOCHS[fid] * e + overhead) for fid, n in items)
+            h = secs / 3600 / EFFICIENCY + startup_h
+            row[sc] = {"gpu_h": h, "usd": h * price + store * 40 * h / 720}
+        res["phases"][name] = row
+    res["total"] = {sc: {"gpu_h": sum(r[sc]["gpu_h"] for r in res["phases"].values()),
+                         "usd": sum(r[sc]["usd"] for r in res["phases"].values())} for sc in per_epoch}
+    return res
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--measured", default=None, help="path of the N3 analysis json: writes cost_model_v2.json instead of v1")
     ap.add_argument("--out", default=os.path.join(ROOT, "data", "factory", "cost_model_v1.json"))
     a = ap.parse_args()
+    if a.measured:
+        an = json.load(open(a.measured))
+        res = measured_model(an, 0.4289, 0.20)
+        out = os.path.join(ROOT, "data", "factory", "cost_model_v2.json")
+        json.dump(res, open(out, "w"), indent=1)
+        print("assumptions:", json.dumps(res["assumptions"]))
+        for n, r in res["phases"].items():
+            print(f"{n:28s} " + "  ".join(f"{sc[:4]} {r[sc]['gpu_h']:6.1f} h {r[sc]['usd']:6.2f} $" for sc in r))
+        print(f"{'TOTAL':28s} " + "  ".join(f"{sc[:4]} {res['total'][sc]['gpu_h']:6.1f} h {res['total'][sc]['usd']:6.2f} $" for sc in res["total"]))
+        return
     m4 = json.load(open(os.path.join(ROOT, "data", "factory", "mps_validation", "m4.json")))
     snap = json.load(open(os.path.join(ROOT, "data", "factory", "vast", "offers_snapshot_2026-11-18.json")))
     per = mac_epoch_model(m4)
