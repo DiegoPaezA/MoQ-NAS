@@ -67,8 +67,11 @@ def _req(method, path, body=None, key=None, params=None, execute=True):
         print(f"[dry-run] {method} {url}\n  headers {shown}\n  body {json.dumps(body)}")
         return None
     r = urllib.request.Request(url, data=data, headers=hdr, method=method)
-    with urllib.request.urlopen(r, timeout=60) as resp:
-        return json.loads(resp.read().decode() or "{}")
+    try:
+        with urllib.request.urlopen(r, timeout=60) as resp:
+            return json.loads(resp.read().decode() or "{}")
+    except urllib.error.HTTPError as e:      # the provider's reason is in the body; the key is never part of it
+        raise SystemExit(f"HTTP {e.code} {method} {url}: {e.read().decode(errors='replace')[:400]}")
 
 
 KEY_FILE = os.path.expanduser("~/.config/vastai/api_key")
