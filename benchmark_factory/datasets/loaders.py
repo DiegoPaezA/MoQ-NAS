@@ -35,7 +35,7 @@ def torchvision_source(name, data_root, download=False):
     import torchvision
     cls = {"cifar10": torchvision.datasets.CIFAR10, "cifar100": torchvision.datasets.CIFAR100}[name]
     ds = cls(data_root, train=True, download=download)
-    version = f"torchvision-{torchvision.__version__}:{_files_digest(os.path.join(data_root, ds.base_folder))}"
+    version = f"torchvision-{torchvision.__version__.split('+')[0]}:{_files_digest(os.path.join(data_root, ds.base_folder))}"
     return {"dataset_id": name, "dataset_version": version,
             "pool": (np.asarray(ds.data, dtype=np.uint8), np.asarray(ds.targets, dtype=np.int64)),
             "num_classes": len(ds.classes), "index_space": "trainval_pool"}
