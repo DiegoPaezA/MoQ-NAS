@@ -12,6 +12,20 @@ python3 -c "import torch,sys; sys.exit(0 if torch.__version__.split('+')[0]=='$(
 # 2. preflight: code bundle = commit, GPU, bf16, dataset hash
 python3 scripts/factory/vast/preflight.py --campaign "$CAMPAIGN"
 rm -f data/factory/QUEUE_DONE data/factory/QUEUE_INCOMPLETE data/factory/WATCHDOG_DONE.json   # flags describe THIS run only
+# 2a. GPU-resident loader: used only if its batches are bit-identical to the reference loader ON THIS GPU (otherwise the
+#     reference loader runs: slower, never different). Protocol and dataset are those of the campaign's jobs.
+rm -f data/factory/GPU_LOADER_OK data/factory/GPU_LOADER_MISMATCH
+if [ "${NSS_GPU_LOADER:-0}" = "1" ]; then
+  read -r PROT DSET < <(python3 - "$CAMPAIGN" <<'PY'
+import sys, sqlite3, json
+db = sqlite3.connect(f"data/factory/queue/{sys.argv[1]}.sqlite", timeout=30)
+j = json.loads(db.execute("SELECT job_json FROM jobs LIMIT 1").fetchone()[0])
+print(j["train_protocol_version"], j["dataset_id"])
+PY
+)
+  python3 scripts/factory/loader_parity.py --device cuda --protocol "$PROT" --dataset "$DSET" \
+    || echo "GPU loader parity FAILED or not run: the reference CPU loader will be used"
+fi
 # 2b. instance-side guardian (deadline / spend cap / idle / end of queue -> verified external push -> release), detached from
 #     any SSH session. Only when the Mac wrote data/factory/WATCHDOG.json at push time. One copy only (flock).
 if [ -f data/factory/WATCHDOG.json ]; then

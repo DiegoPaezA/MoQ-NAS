@@ -106,10 +106,12 @@ def source_for(manifest, data_root):
 # ------------------------------------------------------------------ worker
 
 def run_one(queue, worker_id, paths, device="cpu", allow_dirty=False, stop_after_epoch=None, now=None,
-            provider="local"):
+            provider="local", loader=None):
     """Claim and run one job. Returns (job_id, final_status) or None when the queue is empty.
 
     ``paths``: dict with catalog, splits, protocols, results, checkpoints, data.
+    ``loader``: None = reference CPU loader (default); "gpu" = dataset resident on ``device`` (bit-identical batches,
+    only the speed changes; the caller must have checked the parity on that device).
     """
     env = preflight(device, allow_dirty, provider=provider)
     claim = queue.claim(worker_id, now=now)
@@ -142,7 +144,7 @@ def run_one(queue, worker_id, paths, device="cpu", allow_dirty=False, stop_after
         if n_params != static["params"]:
             raise TrainingFailure("builder_drift", detail=f"built {n_params} != F0 {static['params']}")
         train_loader, val_loader = L.make_loaders(source_for(manifest, paths.get("data")), manifest, prot,
-                                                  job["training_seed"])
+                                                  job["training_seed"], device=(device if loader == "gpu" else None))
         out = train_and_validate(model, train_loader, val_loader, prot, jid, device=device,
                                  ckpt_root=paths["checkpoints"], stop_after_epoch=stop_after_epoch,
                                  on_epoch_end=lambda e: queue.heartbeat(jid, worker_id, now=now))
@@ -165,7 +167,7 @@ def run_one(queue, worker_id, paths, device="cpu", allow_dirty=False, stop_after
                        "gpu_mem_peak_mb": out["gpu_mem_peak_mb"], "billable_s": None, "usd": None,
                        # attributable cost (wall x instance price); the invoice reconciliation happens offline
                        **({"attributable_usd": out["wall_s"] / 3600 * env["dph_usd"]} if env.get("dph_usd") else {})},
-              "env": {**env, "precision": prot["precision"]}, "started_at": started,
+              "env": {**env, "precision": prot["precision"], "loader": "gpu_resident" if loader == "gpu" else "cpu"}, "started_at": started,
               "finished_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     path = write_result(paths["results"], result)
     queue.complete(jid, worker_id, path, now=now)

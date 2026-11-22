@@ -89,11 +89,22 @@ def _seed_for(*parts) -> int:
 class EpochLoader:
     """Iterable of (inputs, labels) batches; ``set_epoch`` (1-based) fixes order and augmentation."""
 
-    def __init__(self, images_uint8, labels, normalization, batch_size, shuffle, augmentation, seed, tag):
+    def __init__(self, images_uint8, labels, normalization, batch_size, shuffle, augmentation, seed, tag, device=None):
+        """``device=None``: the reference loader (everything on the CPU, unchanged). ``device=<torch.device>``: the dataset
+        lives on that device as uint8 and indexing, crop/flip and normalisation run there. The random draws are still made
+        by the CPU generator (same calls, same order) and only moved to the device, and the arithmetic is the same
+        IEEE operations, so the batches are bit-identical to the reference loader (checked by tests and, on CUDA, by
+        scripts/factory/loader_parity.py before a campaign uses it)."""
         self.x = torch.from_numpy(np.ascontiguousarray(images_uint8)).permute(0, 3, 1, 2).contiguous()
         self.y = torch.from_numpy(np.asarray(labels, dtype=np.int64))
         self.mean = torch.tensor(normalization["mean"], dtype=torch.float32).view(1, -1, 1, 1)
         self.std = torch.tensor(normalization["std"], dtype=torch.float32).view(1, -1, 1, 1)
+        self.device = None if device is None else torch.device(device)
+        if self.device is not None:
+            self.x, self.y = self.x.to(self.device), self.y.to(self.device)
+            self.mean, self.std = self.mean.to(self.device), self.std.to(self.device)
+            # a 0-dim TENSOR divisor: dividing by a Python scalar on CUDA multiplies by the reciprocal (not bit-equal to the CPU)
+            self._255 = torch.tensor(255.0, dtype=torch.float32, device=self.device)
         self.batch_size, self.shuffle, self.aug = int(batch_size), shuffle, augmentation
         self.seed, self.tag, self.epoch = seed, tag, 1
 
@@ -108,7 +119,11 @@ class EpochLoader:
         order = torch.randperm(len(self.y), generator=g) if self.shuffle else torch.arange(len(self.y))
         for i in range(0, len(order), self.batch_size):
             idx = order[i:i + self.batch_size]
-            x = self.x[idx].float().div_(255.0)
+            if self.device is None:
+                x = self.x[idx].float().div_(255.0)
+            else:
+                idx = idx.to(self.device)
+                x = self.x[idx].float() / self._255
             if self.aug == "standard_crop_flip":
                 x = _crop_flip(x, g)
             yield (x - self.mean) / self.std, self.y[idx]
@@ -120,20 +135,21 @@ def _crop_flip(x, g, pad=4):
     """Random crop with zero padding + horizontal flip, vectorised; the draws come only from ``g``."""
     n, c, h, w = x.shape
     xp = F_.pad(x, (pad, pad, pad, pad))
-    dy = torch.randint(0, 2 * pad + 1, (n,), generator=g)
-    dx = torch.randint(0, 2 * pad + 1, (n,), generator=g)
-    flip = torch.rand(n, generator=g) < 0.5
-    rows = (dy[:, None] + torch.arange(h)[None, :])[:, None, :, None]
-    cols = (dx[:, None] + torch.arange(w)[None, :])[:, None, None, :]
-    out = xp[torch.arange(n)[:, None, None, None], torch.arange(c)[None, :, None, None], rows, cols]
+    dev = x.device
+    dy = torch.randint(0, 2 * pad + 1, (n,), generator=g).to(dev)      # draws on the CPU generator, then moved
+    dx = torch.randint(0, 2 * pad + 1, (n,), generator=g).to(dev)
+    flip = (torch.rand(n, generator=g) < 0.5).to(dev)
+    rows = (dy[:, None] + torch.arange(h, device=dev)[None, :])[:, None, :, None]
+    cols = (dx[:, None] + torch.arange(w, device=dev)[None, :])[:, None, None, :]
+    out = xp[torch.arange(n, device=dev)[:, None, None, None], torch.arange(c, device=dev)[None, :, None, None], rows, cols]
     return torch.where(flip[:, None, None, None], out.flip(3), out)
 
 
-def make_loaders(source, manifest, protocol, training_seed):
+def make_loaders(source, manifest, protocol, training_seed, device=None):
     Xt, yt, Xv, yv = arrays_for(source, manifest)
     norm = manifest["normalization"]
     train = EpochLoader(Xt, yt, norm, protocol["batch_size"], True, protocol["augmentation"], training_seed,
-                        f"train:{manifest['split_id']}")
+                        f"train:{manifest['split_id']}", device=device)
     val = EpochLoader(Xv, yv, norm, protocol["eval_batch_size"], False, "none", training_seed,
-                      f"val:{manifest['split_id']}")
+                      f"val:{manifest['split_id']}", device=device)
     return train, val
