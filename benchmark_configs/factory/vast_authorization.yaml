@@ -2,11 +2,11 @@
 # command that could create a charge refuses to run. Proposed limits of the N3 pilot (gpu_pilot_plan.md §6) below;
 # they become effective only when the author sets authorized: true and fills authorized_by/date.
 authorized: true
-authorized_by: Diego Páez (authorization given in chat)
+authorized_by: Diego Páez (authorization given in file)
 date: '2026-11-22'
-scope: n3_pilot_c10            # the 26-job N3 pilot only
+scope: n4_catalog_c10          # N4: label the 500-architecture catalog with F1 on CIFAR-10
 allowed_gpus: [RTX 4090]
 max_hourly_usd: 0.50
-max_total_usd: 5.0
-max_gpu_hours: 6
+max_total_usd: 6.0
+max_gpu_hours: 8
 min_reliability: 0.98
