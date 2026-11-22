@@ -136,10 +136,12 @@ class SpendingGuards(unittest.TestCase):
         self.offer = {"id": 1, "gpu_name": "RTX 4090", "dph_total": 0.47, "reliability2": 0.995, "verified": True,
                       "storage_cost": 0.27, "inet_down_cost": 0.01, "inet_up_cost": 0.01}
 
-    def test_shipped_authorization_refuses(self):
-        self.assertFalse(self.v.authorization().get("authorized"))
-        with self.assertRaises(self.v.SpendingRefused):
-            self.v.check_offer_allowed(self.offer, self.v.authorization())
+    def test_unauthorized_authorization_refuses(self):
+        """The repository ships authorized: false; the author flips it for a campaign. Whatever the current file says,
+        an authorization that is not true refuses every offer."""
+        for auth in ({}, {"authorized": False, "allowed_gpus": ["RTX 4090"], "max_hourly_usd": 1.0}):
+            with self.assertRaises(self.v.SpendingRefused):
+                self.v.check_offer_allowed(self.offer, auth)
 
     def test_limits_enforced_when_authorized(self):
         auth = {"authorized": True, "allowed_gpus": ["RTX 4090"], "max_hourly_usd": 1.0, "min_reliability": 0.98}

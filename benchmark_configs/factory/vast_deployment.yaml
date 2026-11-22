@@ -19,6 +19,7 @@ offer_filter:
   min_cuda: 12.4
 env:
   NSS_CAMPAIGN: n3_pilot_c10
+  NSS_REQUIRE_SUPERVISOR: "1"        # no new job unless the budget supervisor refreshed SUPERVISOR_OK (benchmark_factory/scheduler/gate.py)
 # onstart waits for the code bundle pushed by sync_push.sh (the instance bills while it waits: push right after
 # the instance is running), then runs the queue; on a restart it resumes the same queue.
 onstart: "until [ -f /workspace/moqnas/CODE_SHA ]; do sleep 20; done; bash /workspace/moqnas/scripts/factory/vast/remote_run.sh > /workspace/remote_run.log 2>&1"

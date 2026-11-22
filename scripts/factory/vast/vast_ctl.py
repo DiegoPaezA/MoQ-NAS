@@ -30,6 +30,8 @@ import urllib.request
 
 import yaml
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 API = "https://console.vast.ai/api/v0"
 AUTH_FILE = os.path.join(ROOT, "benchmark_configs", "factory", "vast_authorization.yaml")
@@ -184,6 +186,17 @@ def cmd_create(a):
     if o is None:
         raise SpendingRefused(f"offer {a.offer} is not in the current filtered offers")
     check_offer_allowed(o, auth)
+    # budget gate (budget_supervisor.py): the worst case the supervisor would allow must fit the real balance
+    # without touching the reserve; an unreadable balance refuses (nothing is created blind)
+    from budget_supervisor import ApiError, VastCli, check_can_create, load_cfg
+    bcfg = load_cfg()
+    try:
+        available = VastCli(bcfg).available_usd()
+    except ApiError:
+        available = None
+    ok, why = check_can_create(available, min(float(o["dph_total"]) * float(bcfg["max_duration_h"]), float(bcfg["campaign_limit_usd"])), bcfg)
+    if not ok:
+        raise SpendingRefused("budget gate: " + why)
     body["env"] = {**body["env"], "NSS_DPH_USD": str(o["dph_total"])}     # attributable cost in every result
     r = _req("PUT", f"/asks/{a.offer}/", body=body, key=key)
     os.makedirs(STATE, exist_ok=True)

@@ -32,7 +32,7 @@ def manifest(root):
     return {"root_layout": list(KEEP), "files": files, "n_files": len(files)}
 
 
-def verify_manifest(path):
+def verify_manifest(path, require_results=True):
     if not os.path.exists(path):
         return False, f"{path} not found"
     m = json.load(open(path))
@@ -40,7 +40,7 @@ def verify_manifest(path):
     bad = [k for k, v in m["files"].items()
            if not os.path.exists(os.path.join(base, k)) or sha(os.path.join(base, k)) != v["sha256"]]
     n_res = sum(k.startswith("results") and k.endswith(".json") for k in m["files"])
-    return (not bad and n_res > 0), f"{len(m['files'])} files, {n_res} result files, {len(bad)} missing/different"
+    return (not bad and (n_res > 0 or (not require_results and len(m['files']) > 0))), f"{len(m['files'])} files, {n_res} result files, {len(bad)} missing/different"
 
 
 def main():

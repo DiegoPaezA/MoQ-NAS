@@ -9,6 +9,7 @@ import time
 
 from _common import paths
 
+from benchmark_factory.scheduler.gate import gate_state
 from benchmark_factory.scheduler.queue import Queue
 from benchmark_factory.worker import run_one
 
@@ -28,7 +29,22 @@ def main():
     q = Queue(os.path.join(p["queue"], f"{a.campaign}.sqlite"))
     worker = f"{socket.gethostname()}:{os.getpid()}"
     t0, n = time.time(), 0
+    base = os.path.dirname(p["queue"])
+    waited = 0.0
     while n < a.max_jobs and (a.max_hours is None or time.time() - t0 < 3600 * a.max_hours):
+        state, why = gate_state(base)             # budget gate: only decides about CLAIMING a new job
+        if state == "stop":
+            print("gate: stop,", why, flush=True)
+            break
+        if state == "wait":
+            if waited >= float(os.environ.get("NSS_GATE_WAIT_MAX_S", 3600)):
+                print("gate: waited too long,", why, flush=True)
+                break
+            print("gate: waiting,", why, flush=True)
+            time.sleep(30)
+            waited += 30
+            continue
+        waited = 0.0
         out = run_one(q, worker, p, device=a.device, allow_dirty=a.allow_dirty, stop_after_epoch=a.stop_after_epoch,
                       provider=a.provider)
         if out is None:
