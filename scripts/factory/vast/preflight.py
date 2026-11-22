@@ -4,6 +4,7 @@ Refuses to start when: the code is not the bundled commit; CUDA is missing; the 
 native on the GPU; torch differs from the pinned version; CIFAR is missing or its hash differs; the queue is empty.
 Writes data/factory/PREFLIGHT.json (kept in the backup)."""
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -60,7 +61,24 @@ def main():
         bad.append(f"{name}: sha256 {rep['dataset_sha256']} != {digest}")
     else:
         subprocess.run(["tar", "-xzf", tar, "-C", droot], check=True)
+        # the loader looks for <datasets>/cifar-10-batches-py (torchvision's root); the archive is unpacked under <dataset>_data
+        link = os.path.join(ROOT, "datasets", "cifar-10-batches-py")
+        if not os.path.lexists(link):
+            os.symlink(os.path.join(f"{a.dataset}_data", "cifar-10-batches-py"), link)
     sys.path.insert(0, ROOT)
+    # smoke test of what the worker will do: import it and load the data source exactly as a job does, then compare
+    # the dataset version with the one in the split manifests (a mismatch would fail every job in seconds)
+    try:
+        import benchmark_factory.worker  # noqa: F401  (missing packages show up here, not after 26 failed jobs)
+        from benchmark_factory.datasets import loaders as L
+        src = L.torchvision_source(a.dataset, os.path.join(ROOT, "datasets"))
+        rep["dataset_version"] = src["dataset_version"]
+        mans = [json.load(open(f)) for f in glob.glob(os.path.join(ROOT, "data", "factory", "splits", "*.json"))]
+        versions = {m["dataset_version"] for m in mans if m.get("dataset_id") == a.dataset}
+        if versions and src["dataset_version"] not in versions:
+            bad.append(f"dataset version {src['dataset_version']} not in the split manifests {sorted(versions)}")
+    except Exception as e:  # noqa: BLE001
+        bad.append(f"worker smoke test failed: {type(e).__name__}: {e}")
     from benchmark_factory.scheduler.queue import Queue
     q = Queue(os.path.join(ROOT, "data", "factory", "queue", f"{a.campaign}.sqlite"))
     rep["queue_counts"] = q.counts(a.campaign)
