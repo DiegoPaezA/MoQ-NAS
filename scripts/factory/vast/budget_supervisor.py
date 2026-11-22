@@ -394,9 +394,34 @@ def make_remote_factory(cfg):
     return lambda inst: SshRemote(cfg, inst["ssh_host"], inst["ssh_port"])
 
 
+def watchdog_plan(balance_usd, dph, cfg, start_ts, store=None, instance_id=None, spent_before_usd=0.0):
+    """Configuration of the instance-side guardian (instance_watchdog.py), computed ONCE at creation with the real balance.
+    t_end is the earliest of: max duration, balance down to reserve+margin, campaign limit minus margin. The guardian also
+    keeps its own spend estimate against spend_cap_usd = min(campaign limit, balance - reserve)."""
+    if dph <= 0:
+        raise ValueError("dph must be positive")
+    h_balance = (balance_usd - cfg["reserve_usd"] - cfg["preventive_margin_usd"]) / dph
+    h_campaign = (cfg["campaign_limit_usd"] - spent_before_usd - cfg["preventive_margin_usd"]) / dph
+    hours = min(float(cfg["max_duration_h"]), h_balance, h_campaign)
+    if hours * 3600 <= cfg["shutdown_budget_min"] * 60:
+        raise ValueError(f"no budget for a run: {hours:.2f} h available, the shutdown alone needs {cfg['shutdown_budget_min']} min")
+    return {"instance_id": instance_id, "campaign": cfg["campaign"], "start_ts": start_ts, "dph": dph,
+            "t_end": start_ts + hours * 3600, "hours_planned": hours,
+            "limiting": min((("max_duration", float(cfg["max_duration_h"])), ("balance", h_balance), ("campaign_limit", h_campaign)),
+                            key=lambda x: x[1])[0],
+            "spend_cap_usd": min(cfg["campaign_limit_usd"] - spent_before_usd, balance_usd - cfg["reserve_usd"]),
+            "spent_before_usd": spent_before_usd, "reserve_usd": cfg["reserve_usd"],
+            "shutdown_budget_min": cfg["shutdown_budget_min"], "idle_stop_min": cfg.get("idle_stop_min", 15),
+            "backup_interval_min": cfg.get("backup_interval_min", 15), "grace_s": cfg.get("watchdog_grace_s", 600),
+            "poll_s": 60, "release": cfg.get("release", "destroy"), "store": store or {}}
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("watchdog-config"); s.add_argument("--instance", required=True)
+    s.add_argument("--out", required=True); s.add_argument("--bucket-prefix", default=None)
+    s.add_argument("--no-store", action="store_true", help="no external storage (the Mac pulls; NOT unattended-safe)")
     for n in ("run", "once"):
         s = sub.add_parser(n); s.add_argument("--instance", required=True); s.add_argument("--execute", action="store_true")
     s = sub.add_parser("can-create"); s.add_argument("--estimate-usd", type=float, required=True)
@@ -404,6 +429,15 @@ def main():
     s.add_argument("--hours", type=float, default=40); s.add_argument("--fail-api-after-h", type=float, default=None)
     a = ap.parse_args()
     cfg = load_cfg()
+    if a.cmd == "watchdog-config":
+        rec = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "data", "factory", "vast",
+                                          f"instance_{a.instance}.json")))
+        dph = float(rec["offer"]["dph_total"])
+        store = {} if a.no_store else {"kind": "b2", "prefix": a.bucket_prefix or f"{cfg['campaign']}/instance_{a.instance}"}
+        plan = watchdog_plan(VastCli(cfg).available_usd(), dph, cfg, float(rec["created_at"]), store, a.instance)
+        json.dump(plan, open(a.out, "w"), indent=1)
+        print(json.dumps({k: plan[k] for k in ("hours_planned", "limiting", "spend_cap_usd", "t_end")}))
+        return
     if a.cmd == "can-create":
         ok, why = check_can_create(VastCli(cfg).available_usd(), a.estimate_usd, cfg)
         print(("ALLOWED: " if ok else "REFUSED: ") + why)

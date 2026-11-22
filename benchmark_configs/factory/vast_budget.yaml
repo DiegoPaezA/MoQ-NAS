@@ -23,3 +23,9 @@ balance_fields: [credit, balance] # available_usd = sum of these fields of `vast
 vastai_bin: ~/.venvs/vastai/bin/vastai
 ssh_key: ~/.ssh/moqnas_vast
 remote_root: /workspace/moqnas
+
+# --- instance-side guardian (instance_watchdog.py): limits that hold with the Mac switched off ---
+idle_stop_min: 15                 # worker absent this long with jobs left -> shut down (no idle billing)
+backup_interval_min: 15           # incremental verified push to external storage
+watchdog_grace_s: 600             # a running job may finish after STOP_NEW; then the worker is terminated
+release: destroy                  # destroy after a verified push; stop otherwise (none = do not release)

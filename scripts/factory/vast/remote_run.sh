@@ -11,6 +11,16 @@ python3 -c "import torch,sys; sys.exit(0 if torch.__version__.split('+')[0]=='$(
   || pip install --extra-index-url "${TORCH_INDEX:-https://download.pytorch.org/whl/cu128}" -r docker/requirements-nss-cuda.txt
 # 2. preflight: code bundle = commit, GPU, bf16, dataset hash
 python3 scripts/factory/vast/preflight.py --campaign "$CAMPAIGN"
+rm -f data/factory/QUEUE_DONE data/factory/QUEUE_INCOMPLETE data/factory/WATCHDOG_DONE.json   # flags describe THIS run only
+# 2b. instance-side guardian (deadline / spend cap / idle / end of queue -> verified external push -> release), detached from
+#     any SSH session. Only when the Mac wrote data/factory/WATCHDOG.json at push time. One copy only (flock).
+if [ -f data/factory/WATCHDOG.json ]; then
+  if grep -q '"kind": "b2"' data/factory/WATCHDOG.json && [ -f /root/.config/b2/credentials ]; then
+    command -v b2 >/dev/null || pip install -q b2==5.0.3
+  fi
+  nohup setsid flock -n /tmp/moqnas_watchdog.lock python3 scripts/factory/vast/instance_watchdog.py run \
+    >> /workspace/watchdog.out 2>&1 < /dev/null &
+fi
 # 3. work: one worker per GPU until the queue is empty; results are immutable files under data/factory/results.
 #    The worker is relaunched (with growing waits, at most NSS_WORKER_RESTARTS times) if it exits while jobs remain,
 #    e.g. after an error outside a job; a budget STOP_NEW is respected (no relaunch).

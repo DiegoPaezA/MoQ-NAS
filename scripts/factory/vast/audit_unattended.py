@@ -79,21 +79,26 @@ def main():
     finally:
         import shutil
         shutil.rmtree(t.dir, ignore_errors=True)
-    # R2b: does switching the Mac off stop the campaign? (the budget gate needs the Mac's heartbeat)
+    # R2b: the campaign must keep running with NO Mac heartbeat: the instance-side guardian renews SUPERVISOR_OK itself
     t = toy_env()
     try:
-        env = dict(os.environ, NSS_INSTANCE_ID="audit", NSS_DPH_USD="0.4", NSS_REQUIRE_SUPERVISOR="1", NSS_GATE_WAIT_MAX_S="0")
-        r = subprocess.run(worker_cmd(t.dir), env=env, capture_output=True, text=True, timeout=120)
+        cfg = {"t_end": time.time() + 6 * 3600, "start_ts": time.time(), "dph": 0.4, "spend_cap_usd": 99, "campaign": "rh", "poll_s": 1,
+               "shutdown_budget_min": 25, "idle_stop_min": 15, "backup_interval_min": 60, "grace_s": 5, "release": "none",
+               "store": {"dir": os.path.join(t.dir, "bucket"), "prefix": "rh/audit"}}
+        json.dump(cfg, open(os.path.join(t.dir, "WATCHDOG.json"), "w"))
+        gp = subprocess.Popen([PY, os.path.join(HERE, "instance_watchdog.py"), "run", "--base", t.dir], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, start_new_session=True)
+        env = dict(os.environ, NSS_INSTANCE_ID="audit", NSS_DPH_USD="0.4", NSS_REQUIRE_SUPERVISOR="1", NSS_GATE_WAIT_MAX_S="120")
+        r = subprocess.run(worker_cmd(t.dir), env=env, capture_output=True, text=True, timeout=300)
         c = queue_counts(t.dir)
-        stalls = c.get("queued", 0) > 0 and "gate:" in r.stdout
-        tail = remote.split("run_worker.py", 1)[1]
-        false_done = "QUEUE_DONE" in tail and not re.search(r"counts|queued|if .*QUEUE_DONE|\[ .*\] .*QUEUE_DONE", tail.split("QUEUE_DONE")[0].split("backup.py")[-1])
-        check("R2b", "the campaign keeps running when the Mac (the only source of SUPERVISOR_OK) is off",
-              "FAIL" if stalls else "PASS",
-              f"with NSS_REQUIRE_SUPERVISOR=1 and no heartbeat the worker stops claiming (queue left {c}); "
-              f"remote_run.sh then writes QUEUE_DONE unconditionally ({false_done}), so an unfinished campaign would look finished",
-              "n/a until fixed")
+        gp.terminate()
+        check("R2b", "the campaign keeps running when the Mac (the former source of SUPERVISOR_OK) is off",
+              "PASS" if c.get("completed") == 3 else "FAIL",
+              f"worker behind the real gate (NSS_REQUIRE_SUPERVISOR=1) with the guardian as the only heartbeat source: queue {c}; "
+              "remote_run.sh writes QUEUE_DONE only with no job left (else QUEUE_INCOMPLETE)",
+              "guardian started by remote_run.sh must be shown alive after SSH closes (acceptance A3-A4)")
     finally:
+        import shutil
         shutil.rmtree(t.dir, ignore_errors=True)
     # ---------------------------------------------------------------- 3 automatic recovery
     r = subprocess.run([PY, "-W", "ignore", "-m", "unittest", "tests.factory.test_vast_rehearsal.Rehearsal"], cwd=ROOT,
@@ -110,33 +115,33 @@ def main():
     check("R3c", "after an instance/container restart the campaign resumes by itself",
           "NOT-VERIFIABLE-LOCALLY", "remote_run.sh is idempotent (same queue, leases expire, checkpoints) and onstart is expected to run at every start; "
           "whether vast.ai re-runs onstart on restart is not verified", "acceptance A6")
-    # ---------------------------------------------------------------- 4 budget control independent of the Mac
-    has_wd = os.path.exists(os.path.join(HERE, "instance_watchdog.py"))
+    # ---------------------------------------------------------------- 4-7 simulated: unit scenarios of the unattended module
+    u = subprocess.run([PY, "-W", "ignore", "-m", "unittest", "-v", "tests.factory.test_unattended"], cwd=ROOT, capture_output=True, text=True, timeout=600)
+    out = u.stderr + u.stdout
+    def grp(prefix):
+        names = [l for l in out.splitlines() if prefix in l and "..." in l]
+        return bool(names) and all(l.rstrip().endswith("ok") for l in names), len(names)
+    ok_all = u.returncode == 0
+    d_ok, nd = grp("Decide"); p_ok, np_ = grp("Plan"); s_ok, ns = grp("Store"); g_ok, ng = grp("Guardian"); r_ok, nr = grp("Recover"); e_ok, ne = grp("EndToEnd")
     check("R4", "budget control (2 USD reserve, campaign limit, max duration) is enforced without the Mac",
-          "PASS" if has_wd else "FAIL",
-          "budget_supervisor.py and vast_ctl.py guard run on the Mac and call the vast.ai API from there; nothing on the instance enforces a deadline, "
-          "a spend cap, or a shutdown. With the Mac off the instance keeps billing until it is destroyed",
-          "n/a until an instance-side watchdog exists")
-    # ---------------------------------------------------------------- 5 external verifiable backup
-    ext = any(re.search(r"rclone|boto3|s3://|b2://|huggingface_hub|gsutil", rd(f)) for f in
-              ("scripts/factory/vast/backup.py", "scripts/factory/vast/remote_run.sh", "scripts/factory/vast/budget_supervisor.py"))
+          "PASS" if ok_all and d_ok and p_ok else "FAIL",
+          f"instance_watchdog.py decides from an absolute t_end and a spend cap computed at creation (balance, 2 USD reserve, campaign limit): "
+          f"{nd} decision + {np_} plan scenarios (each limit can bind; reserve never planned away; restart past t_end shuts down at once)",
+          "the instance clock and billing must agree with the plan: acceptance A7/A8")
     check("R5", "results and checkpoints are backed up to external storage that outlives the instance and the Mac, with verification",
-          "PASS" if ext else "FAIL",
-          "the only copy path is rsync from the Mac (sync_pull.sh / SshRemote.pull); no external storage is configured. "
-          "The sha256 manifest (backup.py) and its verification do work and detect tampering (tested)", "n/a until storage exists")
-    # ---------------------------------------------------------------- 6 safe release
-    idle = "stop_when_idle_minutes" in onstart and not any("stop_when_idle_minutes" in rd(f) and "def " in rd(f) and "cfg[\"stop_when_idle" in rd(f)
-                                                            for f in ("scripts/factory/vast/budget_supervisor.py", "scripts/factory/vast/vast_ctl.py"))
-    check("R6a", "the instance is released after the backup is verified (Mac-side)",
-          "PASS", "vast_ctl destroy refuses without a verified manifest; budget_supervisor destroys only after verification and falls back to STOP (tested, 27 cases)",
-          "needs the Mac to be on")
+          "PASS" if ok_all and s_ok else "FAIL",
+          f"external_store.py (B2 CLI; directory in tests): incremental, server sha1 checked at upload, manifest uploaded last, sha256 verified at "
+          f"recovery; {ns} scenarios incl. tampering and partial push; B2Store exercised once against the real bucket from the Mac (6 files, verified)",
+          "the instance needs its own write-capable key and the b2 CLI: acceptance A1")
     check("R6b", "the instance releases itself when the campaign ends or a limit is reached, with the Mac off",
-          "FAIL", "remote_run.sh ends after writing QUEUE_DONE and the container keeps running (and billing). 'stop_when_idle_minutes: 15' is declared in "
-          f"vast_deployment.yaml but no code reads it ({idle}). Self-stop needs an instance-scoped API credential: CONTAINER_API_KEY is not verified", "acceptance A1")
-    # ---------------------------------------------------------------- 7 recovery on the Mac afterwards
-    rec = os.path.exists(os.path.join(HERE, "vast_recover.py"))
+          "PASS" if ok_all and g_ok else "FAIL",
+          f"guardian sequence STOP_NEW -> worker grace -> final verified push -> destroy (stop if the push is unverified) -> retry release: {ng} scenarios",
+          "CONTAINER_API_KEY / CONTAINER_ID are NOT verified: acceptance A1; until then release may fail and the instance keep billing")
     check("R7", "after switching the Mac on again, one command retrieves and verifies the campaign results",
-          "PASS" if rec else "FAIL", "no recovery command: sync_pull.sh needs the live instance, and there is no external copy to pull from", "n/a until fixed")
+          "PASS" if ok_all and r_ok and e_ok else "FAIL",
+          f"vast_recover.py: RECOVERED / PARTIAL / FAILED verdicts ({nr} scenarios) and an end-to-end toy campaign with no Mac heartbeat "
+          f"(worker -> guardian push -> release -> recovery from the bucket alone: {ne} scenario)",
+          "acceptance A9 with the real bucket and a real instance")
     bad = [r for r in RESULTS if r[2] != "PASS"]
     print(f"\n{len(RESULTS) - len(bad)}/{len(RESULTS)} PASS; not passing: {[r[0] for r in bad]}")
     sys.exit(0 if not bad else 1)

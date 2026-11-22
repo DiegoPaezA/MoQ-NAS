@@ -12,4 +12,15 @@ CMDS=("$RUN mkdir -p /workspace/moqnas/data/factory"
       "scp -P $PORT -i ${SSH_KEY:-$HOME/.ssh/moqnas_vast} -o IdentitiesOnly=yes $TMP/code.tgz $TMP/CODE_SHA root@$HOST:/workspace/"
       "$RUN \"tar -xzf /workspace/code.tgz -C /workspace/moqnas && cp /workspace/CODE_SHA /workspace/moqnas/\""
       "rsync -az -e 'ssh -p $PORT -i ${SSH_KEY:-$HOME/.ssh/moqnas_vast} -o IdentitiesOnly=yes' data/factory/splits data/factory/catalog data/factory/queue root@$HOST:/workspace/moqnas/data/factory/")
+# instance-side guardian: its configuration is computed by the Mac from the real balance (never from the repository)
+[ -f data/factory/WATCHDOG.json ] || echo "WARNING: no data/factory/WATCHDOG.json -> the instance has NO autonomous limits (attended mode only; run budget_supervisor.py watchdog-config first)" >&2
+if [ -f data/factory/WATCHDOG.json ]; then
+  CMDS+=("rsync -az -e 'ssh -p $PORT -i ${SSH_KEY:-$HOME/.ssh/moqnas_vast} -o IdentitiesOnly=yes' data/factory/WATCHDOG.json root@$HOST:/workspace/moqnas/data/factory/")
+fi
+# write-only B2 key for the instance (a SEPARATE restricted key, never the owner key): ~/.config/b2/instance_credentials
+if [ -f "$HOME/.config/b2/instance_credentials" ]; then
+  CMDS+=("$RUN \"mkdir -p /root/.config/b2 && chmod 700 /root/.config/b2\"")
+  CMDS+=("scp -P $PORT -i ${SSH_KEY:-$HOME/.ssh/moqnas_vast} -o IdentitiesOnly=yes $HOME/.config/b2/instance_credentials root@$HOST:/root/.config/b2/credentials")
+  CMDS+=("$RUN \"chmod 600 /root/.config/b2/credentials\"")
+fi
 for c in "${CMDS[@]}"; do if [ "$DRY" = "--dry-run" ]; then echo "[dry-run] $c"; else eval "$c"; fi; done
