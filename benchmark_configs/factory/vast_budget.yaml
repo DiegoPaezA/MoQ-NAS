@@ -1,7 +1,7 @@
 # Budget supervisor for vast.ai (scripts/factory/vast/budget_supervisor.py). It only ever REDUCES spending: it can
 # pause new jobs, stop an instance or destroy the authorized instance after a verified backup; it never creates one.
 # Independent of vast_authorization.yaml (which gates creation); the stricter of the two limits applies.
-campaign: n4_catalog_c10
+campaign: n5_calibration_f2_c10
 campaign_limit_usd: 6.0           # spend of THIS campaign (independent of the account balance)
 reserve_usd: 2.0                  # the account must never be deliberately consumed below this
 preventive_margin_usd: 3.0        # PAUSE (no new jobs) when available <= reserve + margin

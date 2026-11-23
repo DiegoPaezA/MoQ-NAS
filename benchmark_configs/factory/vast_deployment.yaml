@@ -18,7 +18,7 @@ offer_filter:
   min_inet_down_mbps: 200
   min_cuda: 12.4
 env:
-  NSS_CAMPAIGN: n4_catalog_c10
+  NSS_CAMPAIGN: n5_calibration_f2_c10
   NSS_GPU_LOADER: "1"                # dataset resident on the GPU, ONLY if loader_parity.py proves bit-identical batches on that GPU
   NSS_REQUIRE_SUPERVISOR: "1"        # no new job unless the budget supervisor refreshed SUPERVISOR_OK (benchmark_factory/scheduler/gate.py)
 # onstart waits for the code bundle pushed by sync_push.sh (the instance bills while it waits: push right after
