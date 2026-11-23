@@ -106,6 +106,31 @@ class Store(unittest.TestCase):
         self.assertFalse(ok3)
         self.assertIn("1 missing/different", msg3)
 
+    def test_pull_can_skip_prefixes_and_resumes_without_downloading_again(self):
+        X.push(self.base, self.store, "c1/inst")
+        calls = []
+
+        class Counting(X.DirStore):
+            def get(self, key, local):
+                calls.append(key)
+                return super().get(key, local)
+
+        st = Counting(self.bucket)
+        dest = os.path.join(self.d, "skip")
+        ok, msg, man = X.pull(st, "c1/inst", dest, skip=("results/",))
+        self.assertTrue(ok, msg)
+        self.assertIn("NOT downloaded", msg)
+        self.assertFalse(os.path.exists(os.path.join(dest, "results")))     # skipped files are not there...
+        self.assertTrue(all("/results/" not in k for k in calls))            # ...and were not requested
+        calls.clear()
+        ok2, msg2, _ = X.pull(st, "c1/inst", dest)                            # now everything: only the missing part is fetched
+        self.assertTrue(ok2, msg2)
+        self.assertTrue(calls and all("/results/" in k or k.endswith("EXTERNAL_MANIFEST.json") for k in calls))
+        calls.clear()
+        ok3, _, _ = X.pull(st, "c1/inst", dest)                               # complete and verified: only the manifest again
+        self.assertTrue(ok3)
+        self.assertEqual([k for k in calls if not k.endswith("EXTERNAL_MANIFEST.json")], [])
+
     def test_incomplete_push_is_flagged_in_the_manifest(self):
         class Flaky(X.DirStore):
             def put(self, local, key):

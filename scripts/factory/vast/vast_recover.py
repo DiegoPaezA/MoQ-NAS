@@ -48,13 +48,14 @@ def vast_state(instance, vastai):
         return None, None
 
 
-def recover(campaign, instance, store, dest, vastai, now=None):
+def recover(campaign, instance, store, dest, vastai, now=None, skip=()):
     from external_store import pull
-    ok, msg, man = pull(store, f"{campaign}/instance_{instance}", dest)
+    ok, msg, man = pull(store, f"{campaign}/instance_{instance}", dest, skip=skip)
     rep = {"campaign": campaign, "instance": instance, "at": now or time.time(), "backup_verified": ok, "backup": msg}
     q = queue_report(dest, campaign) if man else None
     rep["queue"] = q
     n_res = sum(r.startswith("results/") and r.endswith(".json") for r in (man or {}).get("files", {}))
+    rep["skipped"] = list(skip)
     rep["result_files"] = n_res
     rep["instance_exists"], rep["balance_usd"] = vast_state(instance, vastai)
     done = os.path.join(dest, "WATCHDOG_DONE.json")
@@ -77,11 +78,12 @@ def main():
     ap.add_argument("--account-info", default="~/.config/b2/account_info")
     ap.add_argument("--vastai", default=os.path.expanduser("~/.venvs/vastai/bin/vastai"))
     ap.add_argument("--destroy", action="store_true")
+    ap.add_argument("--with-checkpoints", action="store_true", help="also download the checkpoints (GBs; only needed to resume jobs); the default skips them")
     a = ap.parse_args()
     from external_store import B2Store, DirStore, load_creds
     store = DirStore(a.dir) if a.dir else B2Store(load_creds(a.creds), account_info=a.account_info)
     dest = os.path.join(ROOT, "data", "factory", "vast", f"instance_{a.instance}")
-    rep = recover(a.campaign, a.instance, store, dest, a.vastai)
+    rep = recover(a.campaign, a.instance, store, dest, a.vastai, skip=() if a.with_checkpoints else ("checkpoints/",))
     if a.destroy and rep["instance_exists"] and rep["verdict"] in ("RECOVERED", "PARTIAL") and rep["backup_verified"]:
         r = subprocess.run([sys.executable, os.path.join(HERE, "vast_ctl.py"), "destroy", "--instance", str(a.instance),
                             "--backup-verified", os.path.join(dest, "BACKUP_MANIFEST.json"), "--execute"], capture_output=True, text=True)

@@ -194,19 +194,36 @@ def push(root, store, prefix, state_path=None, now=None):
     return {"ok": not failed, "uploaded": up, "skipped": skip, "failed": failed, "n_files": len(manifest)}
 
 
-def pull(store, prefix, dest):
-    """Download everything under prefix and verify it against the manifest. Returns (ok, message, manifest)."""
+def pull(store, prefix, dest, skip=()):
+    """Download what is under prefix and verify it against the manifest. Returns (ok, message, manifest).
+
+    ``skip``: relative prefixes not downloaded (e.g. ("checkpoints/",): the weights are only needed to resume a job and
+    can weigh GBs, while the results weigh MBs). A file already in ``dest`` whose sha256 matches the manifest is not
+    downloaded again, so an interrupted pull resumes. Skipped files are reported, never silently counted as verified."""
     keys = store.list(prefix)
-    if f"{prefix}/{MANIFEST_KEY}" not in keys:
+    mk = f"{prefix}/{MANIFEST_KEY}"
+    if mk not in keys:
         return False, f"no {MANIFEST_KEY} under {prefix} (nothing was ever fully pushed)", None
-    for k in keys:
-        store.get(k, os.path.join(dest, os.path.relpath(k, prefix)))
+    store.get(mk, os.path.join(dest, MANIFEST_KEY))
     man = json.load(open(os.path.join(dest, MANIFEST_KEY)))
-    bad = [rel for rel, v in man["files"].items()
-           if not os.path.isfile(os.path.join(dest, rel)) or sha256(os.path.join(dest, rel)) != v["sha256"]]
-    n_res = sum(r.startswith("results/") and r.endswith(".json") for r in man["files"])
+    skipped = 0
+    for k in keys:
+        rel = os.path.relpath(k, prefix)
+        if rel == MANIFEST_KEY:
+            continue
+        if any(rel.startswith(x) for x in skip):
+            skipped += 1
+            continue
+        loc = os.path.join(dest, rel)
+        if rel in man["files"] and os.path.isfile(loc) and sha256(loc) == man["files"][rel]["sha256"]:
+            continue
+        store.get(k, loc)
+    want = {rel: v for rel, v in man["files"].items() if not any(rel.startswith(x) for x in skip)}
+    bad = [rel for rel, v in want.items() if not os.path.isfile(os.path.join(dest, rel)) or sha256(os.path.join(dest, rel)) != v["sha256"]]
+    n_res = sum(r.startswith("results/") and r.endswith(".json") for r in want)
     ok = not bad and man.get("complete", False)
-    return ok, f"{len(man['files'])} files, {n_res} result files, {len(bad)} missing/different{'' if man.get('complete') else ', manifest INCOMPLETE'}", man
+    note = f", {skipped} files NOT downloaded ({'/'.join(skip)})" if skipped else ""
+    return ok, f"{len(want)} files verified, {n_res} result files, {len(bad)} missing/different{'' if man.get('complete') else ', manifest INCOMPLETE'}{note}", man
 
 
 def make_store(args):
