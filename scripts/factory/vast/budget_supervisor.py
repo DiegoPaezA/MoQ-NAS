@@ -30,9 +30,10 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 from backup import verify_manifest  # noqa: E402
 
-CFG_FILE = os.path.join(ROOT, "benchmark_configs", "factory", "vast_budget.yaml")
+# NSS_BUDGET_CFG / NSS_DEPLOY_CFG: alternative files for a second, independent campaign running at the same time
+CFG_FILE = os.environ.get("NSS_BUDGET_CFG") or os.path.join(ROOT, "benchmark_configs", "factory", "vast_budget.yaml")
 AUTH_FILE = os.path.join(ROOT, "benchmark_configs", "factory", "vast_authorization.yaml")
-DEPLOY_FILE = os.path.join(ROOT, "benchmark_configs", "factory", "vast_deployment.yaml")
+DEPLOY_FILE = os.environ.get("NSS_DEPLOY_CFG") or os.path.join(ROOT, "benchmark_configs", "factory", "vast_deployment.yaml")
 STATE_DIR = os.path.join(ROOT, "data", "factory", "vast")
 OK, PAUSE, SHUTDOWN, CRITICAL = "OK", "PAUSE", "SHUTDOWN", "CRITICAL"
 

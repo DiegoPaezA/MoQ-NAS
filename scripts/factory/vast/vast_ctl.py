@@ -35,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 API = "https://console.vast.ai/api/v0"
 AUTH_FILE = os.path.join(ROOT, "benchmark_configs", "factory", "vast_authorization.yaml")
-DEPLOY_FILE = os.path.join(ROOT, "benchmark_configs", "factory", "vast_deployment.yaml")
+DEPLOY_FILE = os.environ.get("NSS_DEPLOY_CFG") or os.path.join(ROOT, "benchmark_configs", "factory", "vast_deployment.yaml")
 STATE = os.path.join(ROOT, "data", "factory", "vast")
 UA = "moqnas-factory/1"
 
