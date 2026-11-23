@@ -6,9 +6,9 @@
 campaign: n5_c003_f1_c10
 campaign_limit_usd: 6.0           # spend of THIS campaign (independent of the account balance)
 reserve_usd: 2.0                  # the account must never be deliberately consumed below this
-preventive_margin_usd: 2.0        # PAUSE (no new jobs) when available <= reserve + margin
+preventive_margin_usd: 1.0        # PAUSE (no new jobs) when available <= reserve + margin
 preventive_fraction: 0.85         # PAUSE when campaign spend >= fraction x campaign_limit_usd
-max_duration_h: 8                 # hard cap of instance lifetime (min with vast_authorization.max_gpu_hours)
+max_duration_h: 12                # hard cap of instance lifetime (min with vast_authorization.max_gpu_hours)
 preventive_duration_fraction: 0.90
 poll_interval_s: 300
 shutdown_budget_min: 25           # time needed to stop workers + back up + destroy (grace + transfer + retries)
