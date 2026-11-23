@@ -104,7 +104,8 @@ class Machine:
         st = self.cfg["store"]
         store = DirStore(st["dir"]) if st.get("dir") else B2Store(load_creds(st.get("creds", "~/.config/b2/credentials")),
                                                                   account_info=st.get("account_info", "/root/.config/b2/account_info"))
-        return push(self.base, store, st["prefix"], state_path=self.p("external_push_state.json"))
+        return push(self.base, store, st["prefix"], state_path=self.p("external_push_state.json"),
+                    checkpoints=bool(self.cfg.get("push_checkpoints", False)))
 
     def release(self, how):
         """DELETE (destroy) or PUT state=stopped with the instance-scoped key. Returns (ok, detail)."""

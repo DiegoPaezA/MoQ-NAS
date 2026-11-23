@@ -130,7 +130,7 @@ def snapshot_queue(root, tmp):
     return out
 
 
-def select_files(root, tmp):
+def select_files(root, tmp, checkpoints=True):
     """relative path -> absolute path. Results, queue (snapshot), probes, provenance/logs and the last checkpoint of every
     job that has no result yet (what is needed to resume elsewhere). Checkpoints of finished jobs are not deliverables."""
     files = {}
@@ -146,16 +146,18 @@ def select_files(root, tmp):
         if os.path.isfile(log):
             files["remote_run.log"] = os.path.abspath(log)
             break
-    done = {os.path.splitext(n)[0] for d, _, ns in os.walk(os.path.join(root, "results")) for n in ns}
+    # real layout: results/<job_id>/<attempt>/result.json -> a job has a result when its folder holds a result.json
+    done = {j for j in (os.listdir(os.path.join(root, "results")) if os.path.isdir(os.path.join(root, "results")) else [])
+            if any("result.json" in ns for _, _, ns in os.walk(os.path.join(root, "results", j)))}
     cdir = os.path.join(root, "checkpoints")
-    for job in sorted(os.listdir(cdir)) if os.path.isdir(cdir) else []:
+    for job in sorted(os.listdir(cdir)) if (checkpoints and os.path.isdir(cdir)) else []:
         last = os.path.join(cdir, job, "last.pt")
         if job not in done and os.path.isfile(last):
             files[f"checkpoints/{job}/last.pt"] = last
     return files
 
 
-def push(root, store, prefix, state_path=None, now=None):
+def push(root, store, prefix, state_path=None, now=None, checkpoints=True):
     """Incremental upload. Returns {"ok": bool, "uploaded": n, "skipped": n, "failed": [...], "n_files": n}.
     ok means: every selected file is stored AND the server-reported sha1 equals the local sha1, and the manifest (uploaded
     last) is stored too. Files already pushed with the same sha256 are skipped (state_path)."""
@@ -164,7 +166,7 @@ def push(root, store, prefix, state_path=None, now=None):
         state = json.load(open(state_path))
     failed, up, skip, manifest = [], 0, 0, {}
     with tempfile.TemporaryDirectory() as tmp:
-        files = select_files(root, tmp)
+        files = select_files(root, tmp, checkpoints=checkpoints)
         for rel, path in sorted(files.items()):
             s256, s1 = sha256(path), sha1(path)
             manifest[rel] = {"sha256": s256, "sha1": s1, "bytes": os.path.getsize(path)}
@@ -210,6 +212,8 @@ def pull(store, prefix, dest, skip=()):
     for k in keys:
         rel = os.path.relpath(k, prefix)
         if rel == MANIFEST_KEY:
+            continue
+        if rel not in man["files"]:            # stale object of an earlier push (e.g. the checkpoint of a job finished since)
             continue
         if any(rel.startswith(x) for x in skip):
             skipped += 1

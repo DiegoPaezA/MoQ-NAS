@@ -34,8 +34,8 @@ def make_tree(base, jobs=3, pending=1, campaign="c1"):
         done = i < jobs - pending
         db.execute("INSERT INTO jobs VALUES (?,?)", (jid, "completed" if done else "queued"))
         if done:
-            os.makedirs(os.path.join(base, "results", jid[:2]), exist_ok=True)
-            json.dump({"job_id": jid, "metrics": {"val_accuracy": 80 + i}}, open(os.path.join(base, "results", jid[:2], f"{jid}.json"), "w"))
+            os.makedirs(os.path.join(base, "results", jid, "1"), exist_ok=True)      # real layout: results/<job_id>/<attempt>/result.json
+            json.dump({"job_id": jid, "metrics": {"val_accuracy": 80 + i}}, open(os.path.join(base, "results", jid, "1", "result.json"), "w"))
         os.makedirs(os.path.join(base, "checkpoints", jid), exist_ok=True)
         open(os.path.join(base, "checkpoints", jid, "last.pt"), "wb").write(os.urandom(64))
         open(os.path.join(base, "checkpoints", jid, "best.pt"), "wb").write(os.urandom(64))
@@ -57,7 +57,7 @@ class Store(unittest.TestCase):
         r = X.push(self.base, self.store, "c1/inst", state_path=os.path.join(self.d, "st.json"))
         self.assertTrue(r["ok"], r)
         keys = {os.path.relpath(k, "c1/inst") for k in self.store.list("c1/inst")}
-        self.assertIn("results/jo/job0.json", keys)
+        self.assertIn("results/job0/1/result.json", keys)
         self.assertIn("queue/c1.sqlite", keys)
         self.assertIn("probes/p.json", keys)
         self.assertIn(X.MANIFEST_KEY, keys)
@@ -70,7 +70,8 @@ class Store(unittest.TestCase):
         r1 = X.push(self.base, self.store, "c1/inst", state_path=st)
         r2 = X.push(self.base, self.store, "c1/inst", state_path=st)
         self.assertEqual((r2["uploaded"], r2["skipped"]), (0, r1["n_files"]))
-        json.dump({"job_id": "new"}, open(os.path.join(self.base, "results", "jo", "new.json"), "w"))
+        os.makedirs(os.path.join(self.base, "results", "new", "1"), exist_ok=True)
+        json.dump({"job_id": "new"}, open(os.path.join(self.base, "results", "new", "1", "result.json"), "w"))
         r3 = X.push(self.base, self.store, "c1/inst", state_path=st)
         self.assertEqual(r3["uploaded"], 1)
 
@@ -96,11 +97,11 @@ class Store(unittest.TestCase):
         dest = os.path.join(self.d, "back")
         ok, msg, man = X.pull(self.store, "c1/inst", dest)
         self.assertTrue(ok, msg)
-        open(os.path.join(dest, "results", "jo", "job0.json"), "a").write(" ")
+        open(os.path.join(dest, "results", "job0", "1", "result.json"), "a").write(" ")
         ok2, msg2, _ = X.pull(X.DirStore(os.path.join(self.d, "other")), "c1/inst", os.path.join(self.d, "back2"))
         self.assertFalse(ok2)                                         # nothing stored: no manifest
         # tamper a stored object in the bucket itself, then pull: sha256 mismatch
-        with open(os.path.join(self.bucket, "c1/inst/results/jo/job0.json"), "a") as f:
+        with open(os.path.join(self.bucket, "c1/inst/results/job0/1/result.json"), "a") as f:
             f.write(" ")
         ok3, msg3, _ = X.pull(self.store, "c1/inst", os.path.join(self.d, "back3"))
         self.assertFalse(ok3)
@@ -130,6 +131,19 @@ class Store(unittest.TestCase):
         ok3, _, _ = X.pull(st, "c1/inst", dest)                               # complete and verified: only the manifest again
         self.assertTrue(ok3)
         self.assertEqual([k for k in calls if not k.endswith("EXTERNAL_MANIFEST.json")], [])
+
+    def test_push_without_checkpoints_and_pull_ignores_stale_objects(self):
+        X.push(self.base, self.store, "c1/inst")                              # an earlier push stored job2's checkpoint
+        stale = os.path.join(self.bucket, "c1/inst/checkpoints/job2/last.pt")
+        self.assertTrue(os.path.isfile(stale))
+        r = X.push(self.base, self.store, "c1/inst", checkpoints=False)
+        self.assertTrue(r["ok"])
+        man = json.load(open(os.path.join(self.bucket, "c1/inst/EXTERNAL_MANIFEST.json")))
+        self.assertFalse(any(k.startswith("checkpoints/") for k in man["files"]))
+        dest = os.path.join(self.d, "nostale")
+        ok, msg, _ = X.pull(self.store, "c1/inst", dest)
+        self.assertTrue(ok, msg)
+        self.assertFalse(os.path.exists(os.path.join(dest, "checkpoints")))   # the stale object was not downloaded
 
     def test_incomplete_push_is_flagged_in_the_manifest(self):
         class Flaky(X.DirStore):

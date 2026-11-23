@@ -29,3 +29,4 @@ idle_stop_min: 15                 # worker absent this long with jobs left -> sh
 backup_interval_min: 15           # incremental verified push to external storage
 watchdog_grace_s: 600             # a running job may finish after STOP_NEW; then the worker is terminated
 release: destroy                  # destroy after a verified push; stop otherwise (none = do not release)
+push_checkpoints: false           # upload the checkpoint of the job in progress to the external store (needed only for jobs of hours; F1 jobs last ~1 min and restart from scratch)
