@@ -17,7 +17,7 @@ offer_filter:
   min_cpu_cores: 8
   min_disk_gb: 40
   min_inet_down_mbps: 200
-  min_cuda: 12.4
+  min_cuda: 13.0                     # torch 2.14.1 resolves to the cu130 wheel: a driver below CUDA 13.0 gives no GPU
 env:
   NSS_CAMPAIGN: n5_calibration_f3_c10
   NSS_GPU_LOADER: "1"                # dataset resident on the GPU, ONLY if loader_parity.py proves bit-identical batches on that GPU
