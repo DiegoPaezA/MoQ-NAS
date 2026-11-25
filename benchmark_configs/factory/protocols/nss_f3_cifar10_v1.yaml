@@ -1,9 +1,9 @@
-# NSS benchmark, fidelity F3 on cifar10 (docs/benchmark_factory/NSS_training_protocol.md). DRAFT: frozen (new file,
-# status frozen) only after Gate N3; labeling campaigns refuse drafts. Data: 45k development pool / 5k validation; three training seeds per architecture.
+# NSS benchmark, fidelity F3 on cifar10 (docs/benchmark_factory/NSS_training_protocol.md). FROZEN 2026-11-24 (author, surrogate
+# plan v2; only `status` changed from draft, no F3 label existed). Data: 45k development pool / 5k validation; the plan sets the number of training seeds of each campaign.
 # Precision bf16 is the CUDA proposal (fp32 on the Mac tests); a change of precision is a new protocol.
 name: nss_f3_cifar10
 version: 1
-status: draft
+status: frozen
 fidelity_id: F3
 optimizer: SGD
 learning_rate: 0.1
