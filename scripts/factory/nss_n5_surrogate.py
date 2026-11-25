@@ -21,9 +21,9 @@ from benchmark_factory.surrogate.features import feature_names, featurize
 SEED_SD = 0.35       # N3 between-seed sd of the F1 accuracy (points), plan A6
 
 
-def load(p, labels_path):
-    labels = {r["arch_id"]: r for r in json.load(open(labels_path))["rows"]}
-    recs = {r["arch_id"]: r for b in ("C000", "C001") for r in store.read_batch(os.path.join(p["catalog"], "NSS-v1a", f"{b}.jsonl"))}
+def load(p, labels_paths):
+    labels = {r["arch_id"]: r for lp in labels_paths for r in json.load(open(lp))["rows"]}
+    recs = {r["arch_id"]: r for b in ("C000", "C001", "C003") for r in store.read_batch(os.path.join(p["catalog"], "NSS-v1a", f"{b}.jsonl"))}
     ids = sorted(labels)
     X = np.stack([featurize(recs[i]["spec"], recs[i]["static"]["flops"], recs[i]["static"]["params"]) for i in ids])
     y = np.array([labels[i]["acc"] for i in ids])
@@ -36,12 +36,12 @@ def load(p, labels_path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default=None)
-    ap.add_argument("--labels", default=None)
+    ap.add_argument("--labels", nargs="+", default=None, help="label files (default: N4 catalog + C003, 1500 architectures; plan enmienda 1)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     p = paths(a.base) if a.base else paths()
     ana = os.path.join(os.path.dirname(p["queue"]), "analysis")
-    ids, X, y, role, flops, fam = load(p, a.labels or os.path.join(ana, "n4_catalog_c10.json"))
+    ids, X, y, role, flops, fam = load(p, a.labels or [os.path.join(ana, "n4_catalog_c10.json"), os.path.join(ana, "n5_c003_f1_c10.json")])
     tr, va, te = (role == "train"), (role == "val"), (role == "test")
     names = feature_names()
     cost_cols = [i for i, n in enumerate(names) if n.startswith(("log_", "depth."))]     # baseline: cost and depth only
