@@ -27,7 +27,9 @@ ROLE_SALT = "nss-surrogate-split-c003-v1:"
 ROLE_SIZES = {"train": 800, "val": 100, "test": 100}
 
 
-def build_c003(excluded_ids, space=None, seed=SEED, n_new=N_NEW, ref=None):
+def build_c003(excluded_ids, space=None, seed=SEED, n_new=N_NEW, ref=None, batch=BATCH, rule=RULE, role_sizes=None,
+               role_salt=ROLE_SALT):
+    """The defaults build C003; later batches (c004.py) change only the seed, size, batch id, role sizes and rule text."""
     space = space or NSSv1a()
     ref = ref if ref is not None else reference_sample(space)
     cuts = np.quantile([r["static"]["flops"] for r in ref], [1 / 3, 2 / 3])
@@ -51,7 +53,7 @@ def build_c003(excluded_ids, space=None, seed=SEED, n_new=N_NEW, ref=None):
         if ids.partition_role(aid) != "S":
             skipped["partition_not_S"] += 1
             continue
-        r = make_record(space, space.canonical_genotype(spec), (3, 32, 32), 10, "stratified_cells_v1", seed, BATCH)
+        r = make_record(space, space.canonical_genotype(spec), (3, 32, 32), 10, "stratified_cells_v1", seed, batch)
         r["stratum"] = list(d)
         c = _cell(r, cuts)
         if quota.get(c, 0) and len(pool.setdefault(c, [])) < 4 * quota[c]:
@@ -73,8 +75,8 @@ def build_c003(excluded_ids, space=None, seed=SEED, n_new=N_NEW, ref=None):
             picked.append(r)
         new.extend(picked)
     assert len({r["arch_id"] for r in new}) == len(new) == n_new
-    roles = stratified_partition(new, ROLE_SIZES, salt=ROLE_SALT)
+    roles = stratified_partition(new, role_sizes or ROLE_SIZES, salt=role_salt)
     for r, k in zip(new, roles):
         r["surrogate_role"] = k
     return new, {"quota": {str(k): v for k, v in sorted(quota.items())}, "flops_cuts": cuts.tolist(), "draws": tries,
-                 "skipped": dict(skipped), "seed": seed, "rule": RULE}
+                 "skipped": dict(skipped), "seed": seed, "rule": rule}
