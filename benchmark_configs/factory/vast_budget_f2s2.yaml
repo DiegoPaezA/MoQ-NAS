@@ -1,0 +1,33 @@
+# S2, machine 2 of 4: n5_f2_s2x4_c10_p2 (175 jobs: 100 train, 25 val, 50 sealed test; nss_n5_f2_s2_shard.py). Use with NSS_BUDGET_CFG / NSS_DEPLOY_CFG.
+# Budget supervisor for vast.ai (scripts/factory/vast/budget_supervisor.py). It only ever REDUCES spending: it can
+# pause new jobs, stop an instance or destroy the authorized instance after a verified backup; it never creates one.
+# Independent of vast_authorization.yaml (which gates creation); the stricter of the two limits applies.
+campaign: n5_f2_s2x4_c10_p2
+campaign_limit_usd: 25.0          # each supervisor sees the COMBINED balance drop of the four machines: this is the limit of the whole stage (execution estimate ~15 USD)
+reserve_usd: 2.0                  # the account must never be deliberately consumed below this
+preventive_margin_usd: 1.0        # PAUSE (no new jobs) when available <= reserve + margin
+preventive_fraction: 0.85         # PAUSE when campaign spend >= fraction x campaign_limit_usd
+max_duration_h: 12                # hard cap per instance (estimate ~9 h; min with vast_authorization.max_gpu_hours)
+preventive_duration_fraction: 0.90
+poll_interval_s: 300
+shutdown_budget_min: 25           # time needed to stop workers + back up + destroy (grace + transfer + retries)
+critical_lookahead_min: 35        # >= poll interval + shutdown budget: CRITICAL when the balance projected over this
+                                  # window at the current burn rate would touch the reserve (or the campaign limit)
+worker_grace_s: 180               # wait for workers to finish their epoch after STOP_NEW before the backup
+backup_every_min: 15
+max_backup_attempts: 3            # failed verified backups before falling back to STOP (data kept, never destroyed)
+api_soft_failures: 3              # consecutive API failures -> explicit STOP_NEW (heartbeat already withheld)
+api_outage_critical_min: 30       # API unreachable this long while the instance runs -> CRITICAL shutdown
+pending_margin: 0.15              # safety factor on the estimated cost of the pending jobs
+fallback_job_hours: 0.25          # mean job duration used before any job has completed (PLACEHOLDER until N3 measures it)
+balance_fields: [credit, balance] # available_usd = sum of these fields of `vastai show user` (verify once in the console)
+vastai_bin: ~/.venvs/vastai/bin/vastai
+ssh_key: ~/.ssh/moqnas_vast
+remote_root: /workspace/moqnas
+
+# --- instance-side guardian (instance_watchdog.py): limits that hold with the Mac switched off ---
+idle_stop_min: 15                 # worker absent this long with jobs left -> shut down (no idle billing)
+backup_interval_min: 15           # incremental verified push to external storage
+watchdog_grace_s: 600             # a running job may finish after STOP_NEW; then the worker is terminated
+release: destroy                  # destroy after a verified push; stop otherwise (none = do not release)
+push_checkpoints: false           # upload the checkpoint of the job in progress to the external store (needed only for jobs of hours; F2 jobs last ~4 min and restart from scratch)

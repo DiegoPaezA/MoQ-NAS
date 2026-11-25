@@ -1,0 +1,31 @@
+# Deployment of S2, machine 1 of 4 (own label: each supervisor only touches the instance with its label).
+# NSS benchmark deployment on vast.ai (docs/benchmark_factory/NSS_vast_deployment.md). No spending is implied by this
+# file: creation needs benchmark_configs/factory/vast_authorization.yaml (authorized: true) + --execute + VAST_API_KEY.
+label: moqnas-nss-n5-f2s1
+# Image: our own image (docker/Dockerfile.nss) pinned by digest once built and pushed by the author; until then the
+# public PyTorch runtime image below with the pinned requirements installed by the onstart script.
+image: pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime     # candidate; replace by own image@sha256:<digest> (see doc)
+torch_required: "2.14.1"                                  # same torch as the CPU/MPS tests; the preflight refuses others
+disk_gb: 40
+transfer_gb: {down: 1.0, up: 2.0}                         # image/code/data in, results + checkpoints out (estimate)
+offer_filter:
+  gpus: [RTX 4090, RTX 3090, RTX 5090, L40S]
+  verified: true
+  min_reliability: 0.98
+  min_vram_gb: 24
+  min_ram_gb: 32
+  min_cpu_cores: 8
+  min_disk_gb: 40
+  min_inet_down_mbps: 200
+  min_cuda: 13.0                     # torch 2.14.1 resolves to the cu130 wheel: a driver below CUDA 13.0 gives no GPU
+env:
+  NSS_CAMPAIGN: n5_f2_s2x4_c10_p1
+  NSS_GPU_LOADER: "1"                # dataset resident on the GPU, ONLY if loader_parity.py proves bit-identical batches on that GPU
+  NSS_REQUIRE_SUPERVISOR: "1"        # no new job unless the budget supervisor refreshed SUPERVISOR_OK (benchmark_factory/scheduler/gate.py)
+# onstart waits for the code bundle pushed by sync_push.sh (the instance bills while it waits: push right after
+# the instance is running), then runs the queue; on a restart it resumes the same queue.
+onstart: "until [ -f /workspace/moqnas/CODE_SHA ]; do sleep 20; done; bash /workspace/moqnas/scripts/factory/vast/remote_run.sh > /workspace/remote_run.log 2>&1"
+backup:
+  every_minutes: 15                                       # local pull of results/queue/events (sync_pull.sh)
+  verify_before_destroy: true
+stop_when_idle_minutes: 15
