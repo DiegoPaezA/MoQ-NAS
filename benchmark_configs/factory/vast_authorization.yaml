@@ -3,10 +3,11 @@
 # they become effective only when the author sets authorized: true and fills authorized_by/date.
 authorized: true
 authorized_by: Diego Páez (authorization given in file)
-date: '2026-11-24'
-scope: n5_noise_f2_c10 + n5_calibration_f3_c10
+date: '2026-11-25'
+scope: n5_f2_s2x4_c10_p1 + p2 + p3 + p4 (500 S2 + 200 sealed test)
 allowed_gpus: [RTX 4090]
-max_hourly_usd: 0.49
-max_total_usd: 12.0
+max_hourly_usd: 0.50
+max_total_usd: 25.0
 max_gpu_hours: 12
 min_reliability: 0.98
+
