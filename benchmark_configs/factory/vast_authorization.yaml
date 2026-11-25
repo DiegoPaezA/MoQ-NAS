@@ -8,6 +8,6 @@ scope: n5_f2_s2x4_c10_p1 + p2 + p3 + p4 (500 S2 + 200 sealed test)
 allowed_gpus: [RTX 4090]
 max_hourly_usd: 0.50
 max_total_usd: 25.0
-max_gpu_hours: 12
+max_gpu_hours: 24
 min_reliability: 0.98
 
