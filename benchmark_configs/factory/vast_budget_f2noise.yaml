@@ -3,7 +3,7 @@
 # pause new jobs, stop an instance or destroy the authorized instance after a verified backup; it never creates one.
 # Independent of vast_authorization.yaml (which gates creation); the stricter of the two limits applies.
 campaign: n5_noise_f2_c10
-campaign_limit_usd: 4.0           # spend of THIS campaign (estimate 2.9 USD of execution for 120 F2 jobs of ~200 s, plus setup)
+campaign_limit_usd: 10.0          # covers the combined balance drop of the two simultaneous S1 campaigns (own execution estimate 2.9 USD); lifetime is bounded by max_duration_h
 reserve_usd: 2.0                  # the account must never be deliberately consumed below this
 preventive_margin_usd: 1.0        # PAUSE (no new jobs) when available <= reserve + margin
 preventive_fraction: 0.85         # PAUSE when campaign spend >= fraction x campaign_limit_usd
