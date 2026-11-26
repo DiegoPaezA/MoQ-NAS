@@ -1,0 +1,22 @@
+# Proxy pilot (docs/benchmark_factory/NSS_proxy_pilot_plan.md §4). The error is the PREDICTION of the F2 predictor
+# (benchmarks.native_surrogate), never a label: exploratory, no arm can be declared a winner from these values.
+# FLOPs are the exact F0 of NSS-v1a. B_dist in canonical architectures: at most 1000 distinct arch_id.
+name: nss_v1a_proxy_flops__dist1000_cap3000
+source: own; exploratory pilot (surrogate_prediction)
+space: nss_v1a
+input_shape: [3, 32, 32]
+num_classes: 10
+evaluator:
+  kind: surrogate
+  model: data/factory/analysis/n5_surrogate_f2_round_c10.pkl
+  sha256: 134773fff52a6e3d739c815cab1d84eaa877dc83f25562318456bf1f016cd1c3
+objectives:
+- name: val_accuracy
+  column: val_accuracy
+- name: flops_m
+  column: flops_m
+budget: 3000
+budget_currency: distinct
+distinct_budget: 1000
+identity: canonical
+allow_test_in_search: false

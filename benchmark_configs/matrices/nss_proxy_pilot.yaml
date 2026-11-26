@@ -1,0 +1,30 @@
+# Proxy pilot, search part (docs/benchmark_factory/NSS_proxy_pilot_plan.md §4-§6). FROZEN before the first run on the
+# author's instruction of 2026-11-26 to prepare and run the search and to decide the verification afterwards. Do not edit.
+# Exploratory: C5 is used as it is (not re-tuned for this space); no confirmation seeds (1001-1030) are touched.
+name: nss_proxy_pilot
+status: frozen
+frozen: '2026-11-26'
+protocol: nss_v1a_proxy_flops__dist1000_cap3000
+reserved_seeds: 1001-1030
+seeds: 3101-3110
+arms:
+  C5: {variant: sb_reest10_u1nr}
+  C5_frozen: {variant: pl1_frozen_u1nr}      # differs from C5 only in freeze_pmf: true
+  NSGA2: {variant: nss0_nsga2_dedup}
+  NSGA3: {variant: nss0_nsga3_dedup}
+  MOEAD: {variant: nss0_moead_dedup}
+  RS: {variant: random_search}
+build_check: {per_run: 5}
+repeat_check: {arm: C5, seed: 3101}          # the same run twice must give the same trace
+a9:                                          # surrogate plan v2, A9: two predictors fitted on bootstrap resamples of train
+  bootstrap_seeds: [2038, 2039]
+  tau: 0.8
+hv_reference:                                # fixed before the search from labels and static metrics of the catalog
+  error_margin_below: 0.02                   # ideal error = lowest F2 train/val error - margin (longer training scores higher)
+  ref_point: 1.1
+finalists:
+  per_arm: 8
+  tranche1_groups: [0, 2, 4, 6]
+  discarded: {n: 16, bins: 4, epsilon: 0.01, seed: 3111, tranche1_per_bin: 2}
+  noise: {n: 8, seed: 3112, training_seeds: [2, 3]}
+  order_seed: 3113
