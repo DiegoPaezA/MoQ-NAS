@@ -318,6 +318,82 @@ class Guardian(unittest.TestCase):
         self.assertGreaterEqual(len(acts), 15)
 
 
+class SetupAndHang(unittest.TestCase):
+    """Guardian started before the installation, and a job that stops making progress (both off unless configured)."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.base = os.path.join(self.d, "f")
+        os.makedirs(os.path.join(self.base, "queue"))
+        self.db = os.path.join(self.base, "queue", "c1.sqlite")
+        db = sqlite3.connect(self.db); db.execute("CREATE TABLE jobs (job_id TEXT, status TEXT, heartbeat_at REAL)"); db.commit(); db.close()
+        self.t = [CFG["t_end"] - 4 * 3600]
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def wd(self, workers, **cfg):
+        cfg = dict(CFG, spend_cap_usd=99, store={"dir": os.path.join(self.d, "b"), "prefix": "c1/i"}, **cfg)
+        m = FakeMachine(self.base, cfg, cfg["store"]["dir"], lambda: self.t[0]); m.workers = workers
+        def sleep(s):                                              # the grace loop of a shutdown needs the clock to move
+            self.t[0] += s
+        return W.Watchdog(cfg, m, clock=lambda: self.t[0], sleep=sleep), m
+
+    def minutes(self, wd, n):
+        for i in range(n):
+            if wd.cycle() == "SHUTDOWN":
+                return i
+            self.t[0] += 60
+        return None
+
+    def row(self, beat):
+        db = sqlite3.connect(self.db); db.execute("DELETE FROM jobs"); db.execute("INSERT INTO jobs VALUES ('j','running',?)", (beat,))
+        db.commit(); db.close()
+
+    def test_setup_has_its_own_limit_and_the_idle_clock_starts_after_it(self):
+        marker = os.path.join(self.base, "SETUP_IN_PROGRESS")
+        open(marker, "w").close()
+        wd, _ = self.wd([], setup_stop_min=30)
+        self.assertIsNone(self.minutes(wd, 25))                    # longer than idle_stop_min: still installing
+        os.remove(marker)
+        self.assertIsNone(self.minutes(wd, 10))                    # the idle limit counts from here, not from the start
+        wd, _ = self.wd([], setup_stop_min=30)
+        open(marker, "w").close()
+        self.assertEqual(self.minutes(wd, 60), 30)
+
+    def test_hung_job_shuts_down_only_when_configured(self):
+        self.row(self.t[0])
+        wd, _ = self.wd([1])
+        self.assertIsNone(self.minutes(wd, 40))                    # default: no hang limit
+        self.row(self.t[0])
+        wd, m = self.wd([1], hang_min=15)
+        self.assertEqual(self.minutes(wd, 60), 15)
+        self.assertIn("release:destroy", m.events)
+
+    def test_progress_and_old_rows_of_a_resumed_queue_do_not_trigger(self):
+        wd, _ = self.wd([1], hang_min=15)
+        for _ in range(40):
+            self.row(self.t[0] - 30)
+            self.assertEqual(wd.cycle(), "RUN"); self.t[0] += 60
+        self.row(self.t[0] - 86400)                                # heartbeat left by another machine
+        wd, _ = self.wd([1], hang_min=15)
+        self.assertEqual(self.minutes(wd, 60), 15)
+
+    def test_plan_passes_the_new_limits_only_when_present(self):
+        self.assertNotIn("hang_min", B.watchdog_plan(24.4, 0.43, Plan.CFG, 0.0))
+        p = B.watchdog_plan(24.4, 0.43, dict(Plan.CFG, hang_min=15, setup_stop_min=30), 0.0)
+        self.assertEqual((p["hang_min"], p["setup_stop_min"]), (15, 30))
+
+    def test_stale_wal_files_are_set_aside_before_reading_the_recovered_queue(self):
+        base = os.path.join(self.d, "g"); make_tree(base, jobs=2, pending=0)
+        bucket, dest = os.path.join(self.d, "b2"), os.path.join(self.d, "rec")
+        X.push(base, X.DirStore(bucket), "c1/instance_3")
+        os.makedirs(os.path.join(dest, "queue"))
+        for suffix in ("-wal", "-shm"):
+            open(os.path.join(dest, "queue", "c1.sqlite" + suffix), "wb").write(os.urandom(4096))
+        rep = R.recover("c1", "3", X.DirStore(bucket), dest, "/nonexistent/vastai")
+        self.assertEqual(rep["verdict"], "RECOVERED")
+        self.assertEqual(sorted(os.listdir(os.path.join(dest, "stale_wal"))), ["c1.sqlite-shm", "c1.sqlite-wal"])
+
+
 class Plan(unittest.TestCase):
     CFG = {"reserve_usd": 2.0, "preventive_margin_usd": 3.0, "campaign_limit_usd": 5.0, "max_duration_h": 6, "shutdown_budget_min": 25,
            "campaign": "c1"}

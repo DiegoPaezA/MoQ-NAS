@@ -415,7 +415,8 @@ def watchdog_plan(balance_usd, dph, cfg, start_ts, store=None, instance_id=None,
             "shutdown_budget_min": cfg["shutdown_budget_min"], "idle_stop_min": cfg.get("idle_stop_min", 15),
             "backup_interval_min": cfg.get("backup_interval_min", 15), "grace_s": cfg.get("watchdog_grace_s", 600),
             "poll_s": 60, "release": cfg.get("release", "destroy"), "store": store or {},
-            "push_checkpoints": bool(cfg.get("push_checkpoints", False))}
+            "push_checkpoints": bool(cfg.get("push_checkpoints", False)),
+            **{k: cfg[k] for k in ("setup_stop_min", "hang_min") if k in cfg}}
 
 
 def main():

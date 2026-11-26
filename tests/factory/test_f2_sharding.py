@@ -73,11 +73,42 @@ class Sharding(unittest.TestCase):
         self.assertEqual(len(labels), S.SHARDS)
 
 
+class StageThree(unittest.TestCase):
+    def test_shards_and_files(self):
+        sources = [source("a", ["train"] * 615 + ["val"] * 35), source("b", ["front_test"] * 50)]
+        _, _, shards = S.split(sources, part="s3")
+        self.assertEqual([len(s) for s in shards], [175] * 4)
+        for k, s in enumerate(shards):
+            c = Counter(r["role"] for _, r in s)
+            self.assertTrue(12 <= c["front_test"] <= 13 and 8 <= c["val"] <= 9, c)
+            self.assertEqual({j["campaign"] for j, _ in s}, {S.shard_name(k, "s3")})
+        cfg = os.path.join(ROOT, "benchmark_configs", "factory")
+        labels = set()
+        for k in range(S.SHARDS):
+            b = yaml.safe_load(open(os.path.join(cfg, f"vast_budget_s3p{k + 1}.yaml")))
+            d = yaml.safe_load(open(os.path.join(cfg, f"vast_deployment_s3p{k + 1}.yaml")))
+            self.assertEqual((b["campaign"], d["env"]["NSS_CAMPAIGN"]), (S.shard_name(k, "s3"),) * 2)
+            self.assertEqual((b["setup_stop_min"], b["hang_min"], d["env"]["NSS_WATCHDOG_EARLY"]), (30, 15, "1"))
+            self.assertEqual((d["offer_filter"]["min_cuda"], d["env"]["NSS_REQUIRE_SUPERVISOR"]), (13.0, "1"))
+            labels.add(d["label"])
+        self.assertEqual(len(labels), S.SHARDS)
+        self.assertFalse(labels & {f"moqnas-nss-n5-f2s{k}" for k in range(1, 5)})
+
+
 class Merge(unittest.TestCase):
     def result(self, d, job, attempt, status="completed"):
         path = os.path.join(d, "results", job, str(attempt))
         os.makedirs(path)
         json.dump({"job_id": job, "status": status}, open(os.path.join(path, "result.json"), "w"))
+
+    def test_stage_three_keeps_the_front_test_apart(self):
+        with tempfile.TemporaryDirectory() as t:
+            a, out = os.path.join(t, "a"), os.path.join(t, "o")
+            self.result(a, "j1", 1)
+            self.result(a, "j2", 1)
+            self.assertEqual(M.merge({"j1": "val", "j2": "front_test"}, [a], out, part="s3"),
+                             {"missing": 0, "repeated": 0, "s3": 1, "sealed_front_test": 1})
+            self.assertEqual(sorted(os.listdir(out)), ["merged_n5_f2_s3", "sealed_n5_f2_front_test_c005"])
 
     def test_results_are_separated_by_role(self):
         roles = {"j1": "train", "j2": "val", "j3": "test"}

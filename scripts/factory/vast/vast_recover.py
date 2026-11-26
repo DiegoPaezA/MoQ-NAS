@@ -36,6 +36,18 @@ def queue_report(dest, campaign):
     return {"counts": c, "total": total, "pending_jobs": pending}
 
 
+def set_aside_wal(dest, manifest):
+    """The stored queue is a consistent snapshot: a -wal / -shm left in dest by an earlier sync_pull belongs to another copy
+    and makes SQLite report a malformed image. Those not listed in the manifest are moved to dest/stale_wal."""
+    qdir, moved = os.path.join(dest, "queue"), []
+    for n in sorted(os.listdir(qdir)) if os.path.isdir(qdir) else []:
+        if n.endswith(("-wal", "-shm")) and f"queue/{n}" not in manifest["files"]:
+            os.makedirs(os.path.join(dest, "stale_wal"), exist_ok=True)
+            shutil.move(os.path.join(qdir, n), os.path.join(dest, "stale_wal", n))
+            moved.append(n)
+    return moved
+
+
 def vast_state(instance, vastai):
     """(exists, balance) from the CLI; (None, None) when it cannot be asked (never guesses)."""
     try:
@@ -52,6 +64,8 @@ def recover(campaign, instance, store, dest, vastai, now=None, skip=()):
     from external_store import pull
     ok, msg, man = pull(store, f"{campaign}/instance_{instance}", dest, skip=skip)
     rep = {"campaign": campaign, "instance": instance, "at": now or time.time(), "backup_verified": ok, "backup": msg}
+    if man:
+        set_aside_wal(dest, man)
     q = queue_report(dest, campaign) if man else None
     rep["queue"] = q
     n_res = sum(r.startswith("results/") and r.endswith(".json") for r in (man or {}).get("files", {}))

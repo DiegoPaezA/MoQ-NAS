@@ -29,7 +29,8 @@ API = "https://console.vast.ai/api/v0"
 # ------------------------------------------------------------------ pure decision
 def decide(now, cfg, obs):
     """obs: remaining (jobs not finished), worker_alive, idle_since (ts when the worker disappeared with jobs left, or None),
-    stopped (shutdown already begun). Returns (action, reason): RUN | SHUTDOWN. Never raises."""
+    stopped (shutdown already begun); optional setup_since (ts since the installation runs without a worker) and stalled_since
+    (ts of the last progress of the running job while the worker lives). Returns (action, reason): RUN | SHUTDOWN. Never raises."""
     if obs.get("stopped"):
         return "SHUTDOWN", "already shutting down"
     guard = float(cfg.get("shutdown_budget_min", 25)) * 60
@@ -44,6 +45,12 @@ def decide(now, cfg, obs):
     idle = obs.get("idle_since")
     if idle is not None and now - idle >= float(cfg.get("idle_stop_min", 15)) * 60:
         return "SHUTDOWN", f"worker absent for {int((now - idle) / 60)} min with {obs.get('remaining')} jobs left"
+    setup = obs.get("setup_since")
+    if setup is not None and now - setup >= float(cfg.get("setup_stop_min", cfg.get("idle_stop_min", 15))) * 60:
+        return "SHUTDOWN", f"setup not finished after {int((now - setup) / 60)} min"
+    stalled, hang = obs.get("stalled_since"), cfg.get("hang_min")
+    if hang and stalled is not None and now - stalled >= float(hang) * 60:
+        return "SHUTDOWN", f"job hung: no progress for {int((now - stalled) / 60)} min with the worker alive"
     return "RUN", "limits hold"
 
 
@@ -88,6 +95,17 @@ class Machine:
         db.close()
         return c.get("queued", 0) + c.get("running", 0) + c.get("failed_retryable", 0)
 
+    def last_heartbeat(self):
+        """Newest heartbeat among the running jobs (written at the claim and at every epoch), or None."""
+        import sqlite3
+        qp = self.p(os.path.join("queue", f"{self.cfg['campaign']}.sqlite"))
+        if not os.path.exists(qp):
+            return None
+        db = sqlite3.connect(f"file:{qp}?mode=ro", uri=True, timeout=30)
+        t = db.execute("SELECT MAX(heartbeat_at) FROM jobs WHERE status='running'").fetchone()[0]
+        db.close()
+        return t
+
     def worker_pids(self):
         r = subprocess.run(["pgrep", "-f", "scripts/factory/run_worker.py"], capture_output=True, text=True)
         return [int(x) for x in r.stdout.split()]
@@ -128,6 +146,7 @@ class Watchdog:
     def __init__(self, cfg, machine, clock=time.time, sleep=time.sleep, log=None):
         self.cfg, self.m, self.clock, self.sleep = cfg, machine, clock, sleep
         self.idle_since, self.stopped, self.last_push = None, False, 0.0
+        self.setup_since = self.alive_since = None
         self.logfile = log or machine.p("watchdog.jsonl")
 
     def log(self, **kw):
@@ -142,12 +161,21 @@ class Watchdog:
         alive = bool(self.m.worker_pids())
         rem = self.m.remaining()
         finished = self.m.exists("QUEUE_DONE") or self.m.exists("QUEUE_INCOMPLETE")
-        if not alive and not finished:
+        # SETUP_IN_PROGRESS exists only when remote_run.sh starts the guardian before the installation (NSS_WATCHDOG_EARLY)
+        setting_up = not alive and not finished and self.m.exists("SETUP_IN_PROGRESS")
+        self.setup_since = (self.setup_since or self.clock()) if setting_up else None
+        if not alive and not finished and not setting_up:
             self.idle_since = self.idle_since or self.clock()      # no worker and remote_run.sh not finished: bounded wait
         else:
             self.idle_since = None
+        self.alive_since = (self.alive_since or self.clock()) if alive else None
+        stalled = None
+        if alive and self.cfg.get("hang_min"):
+            beat = self.m.last_heartbeat()
+            if beat is not None:                                   # an old row of a resumed queue counts from the worker start
+                stalled = max(beat, self.alive_since)
         return {"remaining": rem, "worker_alive": alive, "idle_since": self.idle_since, "stopped": self.stopped,
-                "remote_run_done": finished}
+                "remote_run_done": finished, "setup_since": self.setup_since, "stalled_since": stalled}
 
     def cycle(self):
         """One poll. Returns the action taken."""
