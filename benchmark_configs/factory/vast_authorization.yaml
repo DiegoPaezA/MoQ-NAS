@@ -1,7 +1,7 @@
 # Spending authorization for vast.ai. ONLY THE AUTHOR EDITS THIS FILE. With authorized: false (as shipped) every
 # command that could create a charge refuses to run. Proposed limits of the N3 pilot (gpu_pilot_plan.md §6) below;
 # they become effective only when the author sets authorized: true and fills authorized_by/date.
-authorized: true
+authorized: false
 authorized_by: Diego Páez (authorization given in file)
 date: '2026-11-25'
 scope: n5_f2_s3x4_c10_p1 + p2 + p3 + p4 (S3 - 650 train/val + 50 sealed front test)
