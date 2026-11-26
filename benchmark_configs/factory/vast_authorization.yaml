@@ -4,10 +4,9 @@
 authorized: true
 authorized_by: Diego Páez (authorization given in file)
 date: '2026-11-25'
-scope: n5_f2_s2x4_c10_p1 + p2 + p3 + p4 (500 S2 + 200 sealed test)
+scope: n5_f2_s3x4_c10_p1 + p2 + p3 + p4 (S3 - 650 train/val + 50 sealed front test)
 allowed_gpus: [RTX 4090]
 max_hourly_usd: 0.50
 max_total_usd: 25.0
 max_gpu_hours: 12
 min_reliability: 0.98
-
