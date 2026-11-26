@@ -4,7 +4,11 @@ train+val, learning curve and its stop rule. The sealed test is never read: the 
 run. The F1 surrogate behind the multifidelity feature uses the F1 TRAIN rows only. Acceptance criteria on the test (and A8)
 are NOT computed here. Refuses to overwrite its output.
 
-    python scripts/factory/nss_n5_surrogate_f2.py [--out data/factory/analysis/n5_surrogate_f2_c10.json]
+``--stage s3`` (S3 addendum §3): adds the merged S3 labels (random block: train + val; active block C005: train only), keeps the
+sealed front test out as well, and reports the learning curve on all of train+val and on the random part alone (informative)
+plus the selected model on the S2 validation rows. The default stage is s2, unchanged.
+
+    python scripts/factory/nss_n5_surrogate_f2.py [--stage s2|s3] [--out PATH]
 """
 import argparse
 import glob
@@ -61,27 +65,27 @@ def calibration_rows(f2_rows, f3_ids):
             if r["arch_id"] not in f3_ids and r["role"] in ("train", "val")]
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default=None)
-    ap.add_argument("--out", default=None)
-    a = ap.parse_args(argv)
-    warnings.filterwarnings("ignore")
-    p = paths(a.base) if a.base else paths()
+def load_data(p, ana, s3):
+    """The fitting data of a stage (train / val only; any sealed or F3 architecture stops the run), with the features."""
     root = os.path.dirname(p["queue"])
-    ana = os.path.join(root, "analysis")
-    dest = a.out or os.path.join(ana, "n5_surrogate_f2_c10.json")
-    if os.path.exists(dest):
-        sys.exit("output exists, not overwritten: " + dest)
     ref = C.load_noise_reference(os.path.join(ana, "n5_label_noise_f2_c10.json"))
     matrices = [json.load(open(os.path.join(p["queue"], f"{S.shard_name(k)}_matrix.json"))) for k in range(S.SHARDS)]
     cat = os.path.join(p["catalog"], "NSS-v1a")
     recs = {r["arch_id"]: r for b in ("C000", "C001", "C003") for r in store.read_batch(os.path.join(cat, f"{b}.jsonl"))}
     test_ids = {r["arch_id"] for r in store.read_batch(os.path.join(cat, "C004.jsonl"))}
+    active, is_active, s2_val = {}, None, None
+    if s3:
+        active = {r["arch_id"]: r for r in store.read_batch(os.path.join(cat, "C005.jsonl"))}
+        recs.update({a: r for a, r in active.items() if r["surrogate_role"] == "train"})
+        test_ids |= {a for a, r in active.items() if r["surrogate_role"] == "front_test"}
     f3_ids = {r["arch_id"] for r in json.load(open(os.path.join(ana, "n5_calibration_f3_c10.json")))["rows"]}
     main_rows = s2_rows(matrices, os.path.join(root, "vast", "merged_n5_f2_s2"))
     extra = calibration_rows(json.load(open(os.path.join(ana, "n5_calibration_f2_c10.json")))["rows"], f3_ids)
-    rows = sorted(main_rows + extra)
+    more = []
+    if s3:
+        more = s2_rows([json.load(open(os.path.join(p["queue"], f"{S.shard_name(k, 's3')}_matrix.json"))) for k in range(S.SHARDS)],
+                       os.path.join(root, "vast", "merged_n5_f2_s3"))
+    rows = sorted(main_rows + extra + more)
     ids = [r[0] for r in rows]
     if len(set(ids)) != len(ids) or set(ids) & (test_ids | f3_ids):
         sys.exit("repeated, test or F3 architectures among the fitting data")
@@ -95,6 +99,14 @@ def main(argv=None):
     X1 = np.stack([feat(i) for i in ids])
     out = {"plan": "NSS_surrogate_validation_plan_v2.md sections 5-6", "n": {"train": int(tr.sum()), "val": int(va.sum()),
            "s2": len(main_rows), "calibration": len(extra)}, "features": len(feature_names()), "noise_reference": ref}
+    if s3:
+        earlier = {r[0] for r in main_rows + extra}
+        is_active = np.array([i in active for i in ids])
+        s2_val = va & np.array([i in earlier for i in ids])
+        out["plan"] += " + S3 addendum section 3"
+        out["n"].update(s3=len(more), active=int(is_active.sum()))
+        if np.any(is_active & ~tr):
+            sys.exit("an active-block architecture outside the training role")
 
     f1 = f1_train_rows([os.path.join(ana, f) for f in F1_FILES])
     f1_ids = sorted(f1)
@@ -105,6 +117,31 @@ def main(argv=None):
     X = {"v1": X1, "v1+f1": np.column_stack([X1, pred_f1])}
     out["f1_feature"] = {"f1_train_rows": len(f1_ids), "rho_with_f2_trainval": C.spearman(y, pred_f1)}
     print("data", out["n"], "F1 rows", len(f1_ids), flush=True)
+    return dict(ref=ref, recs=recs, ids=ids, y=y, tr=tr, va=va, inst=inst, flops=flops, fam=fam, X=X, X1=X1, feat=feat, out=out,
+                f1_ids=f1_ids, Xf=Xf, yf=yf, f1_factory=f1_factory, main_rows=main_rows, extra=extra, active=active,
+                is_active=is_active, s2_val=s2_val)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--base", default=None)
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--stage", choices=("s2", "s3"), default="s2")
+    a = ap.parse_args(argv)
+    s3 = a.stage == "s3"
+    warnings.filterwarnings("ignore")
+    p = paths(a.base) if a.base else paths()
+    root = os.path.dirname(p["queue"])
+    ana = os.path.join(root, "analysis")
+    dest = a.out or os.path.join(ana, "n5_surrogate_f2_s3_c10.json" if s3 else "n5_surrogate_f2_c10.json")
+    if os.path.exists(dest):
+        sys.exit("output exists, not overwritten: " + dest)
+    d = load_data(p, ana, s3)
+    ref, recs, ids, y, tr, va, flops, fam, X, out = (d[k] for k in ("ref", "recs", "ids", "y", "tr", "va", "flops", "fam", "X", "out"))
+    inst, main_rows, extra = d["inst"], d["main_rows"], d["extra"]
+    f1_ids, Xf, yf, f1_factory, X1, feat = (d[k] for k in ("f1_ids", "Xf", "yf", "f1_factory", "X1", "feat"))
+    if s3:
+        active, is_active, s2_val = d["active"], d["is_active"], d["s2_val"]
 
     hgb, validation, fitted = {}, {}, {}
     for fs in F.FEATURE_SETS:
@@ -155,10 +192,15 @@ def main(argv=None):
     out["learning_curve"] = F.learning_curve(factory, X[fs][pool], y[pool])
     out["learning_curve"]["stop_threshold"] = 0.01
     out["learning_curve"]["enlarge_random_block"] = bool(out["learning_curve"]["delta"] >= 0.01)
+    if s3:                                      # informative only
+        rand = pool & ~is_active
+        out["learning_curve_random_only"] = F.learning_curve(factory, X[fs][rand], y[rand])
+        out["selected_on_s2_val"] = {"n": int(s2_val.sum()), **F.scores(y[s2_val], fitted[best].predict(X[fs][s2_val])[0], flops[s2_val], ref)}
     json.dump(out, open(dest, "w"), indent=1)
     pickle.dump({"model": fitted[best], "selected": out["selected"], "feature_names": feature_names() + (["f1_prediction"] if fs == "v1+f1" else []),
                  "f1_model": f1_factory().fit(Xf, yf) if fs == "v1+f1" else None}, open(dest.replace(".json", ".pkl"), "wb"))
-    print(json.dumps({k: out[k] for k in ("selected", "limits_for_the_test", "A7", "learning_curve")}, indent=1))
+    print(json.dumps({k: out[k] for k in ("selected", "limits_for_the_test", "A7", "learning_curve", "learning_curve_random_only",
+                                          "selected_on_s2_val") if k in out}, indent=1))
 
 
 if __name__ == "__main__":
