@@ -104,6 +104,19 @@ class Queue:
         self.db.execute("COMMIT")
         return [r[0] for r in rows]
 
+    def release_running(self, campaign, reason, now=None):
+        """Return every running job of ``campaign`` to the queue without waiting for its lease. Only for a caller that
+        knows no worker is alive (e.g. the single runner of a machine after a restart); checkpoints are kept."""
+        now = now or time.time()
+        self._tx()
+        rows = self.db.execute("SELECT job_id, worker_id, attempt FROM jobs WHERE status='running' AND campaign=?",
+                               (campaign,)).fetchall()
+        for jid, w, a in rows:
+            self.db.execute("UPDATE jobs SET status='queued', worker_id=NULL, updated_at=? WHERE job_id=?", (now, jid))
+            self._event(jid, "running", "queued", w, a, reason, now)
+        self.db.execute("COMMIT")
+        return [r[0] for r in rows]
+
     def claim(self, worker_id, now=None):
         now = now or time.time()
         self.expire_leases(now)
