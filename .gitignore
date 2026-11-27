@@ -200,6 +200,8 @@ exp*/
 # exp*/ is for result dirs (experiment_cifar10_*, ...); keep configs/matrices tracked
 !experiment_configs/
 !experiment_matrices/
+# a source package, not a result directory
+!benchmark_factory/exports/
 # Logs
 logs/
 .refactor_baseline/
